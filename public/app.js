@@ -80,6 +80,7 @@ function leaveRoom() {
   socket.emit('leave', {}, () => { localStorage.removeItem(STORE); location.href = location.pathname; });
 }
 $('#btn-leave').onclick = leaveRoom;
+$('#btn-menu').onclick = leaveRoom;
 $('#btn-leave-game').onclick = () => { if (confirm('Vill du lämna spelet? En datorspelare tar över din plats.')) leaveRoom(); };
 
 const PLAYER_COLORS = ['#d7263d', '#1b6fd8', '#f0a202', '#2e9e44', '#8e44ad', '#00a6a6'];

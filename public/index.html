@@ -86,9 +86,10 @@
       <form id="chat-form" class="row"><input id="chat-in" maxlength="200" placeholder="Skriv något…"><button>Skicka</button></form>
       <button id="btn-leave-game" class="leave">← Lämna spelet</button>
     </aside>
-    <div id="gameover" class="overlay hidden"><div class="card"><h2 id="winner-text"></h2><button id="btn-lobby" class="primary hidden">Tillbaka till lobbyn</button><p id="gameover-wait" class="muted"></p></div></div>
+    <div id="gameover" class="overlay hidden"><div class="card"><h2 id="winner-text"></h2><button id="btn-lobby" class="primary hidden">Tillbaka till lobbyn</button><button id="btn-menu">🏠 Till huvudmenyn</button><p id="gameover-wait" class="muted"></p></div></div>
   </section>
 
+  <div id="credit">Made by Corless</div>
   <div id="toast" class="hidden"></div>
   <div id="turn-announce" class="hidden"></div>
   <script src="/socket.io/socket.io.js"></script>
