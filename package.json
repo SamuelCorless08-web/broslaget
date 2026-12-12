@@ -2,7 +2,7 @@
   "name": "broslaget",
   "version": "0.1.0",
   "private": true,
-  "description": "Broslaget – ett strategispel om Stockholms innerstad för kompisgäng",
+  "description": "Stockholmskriget – ett strategispel om Stockholms innerstad för kompisgäng",
   "type": "module",
   "scripts": {
     "start": "node server/index.js",

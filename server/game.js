@@ -1,4 +1,4 @@
-// Spelmotor för Broslaget. Ren logik utan nätverk, så att den kan testas för sig.
+// Spelmotor för Stockholmskriget. Ren logik utan nätverk, så att den kan testas för sig.
 import { MAP, TERRITORY, CONTINENT, NEIGHBORS } from '../shared/map.js';
 
 export const PLAYER_COLORS = ['#d7263d', '#1b6fd8', '#f0a202', '#2e9e44', '#8e44ad', '#00a6a6'];

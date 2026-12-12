@@ -1,4 +1,4 @@
-// Broslaget – server. Håller alla rum i minnet och är den enda som avgör vad som händer i spelet.
+// Stockholmskriget – server. Håller alla rum i minnet och är den enda som avgör vad som händer i spelet.
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -209,5 +209,5 @@ setInterval(() => {
 }, 10 * 60_000).unref();
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Broslaget körs! Öppna http://localhost:${PORT} i webbläsaren.`));
+server.listen(PORT, () => console.log(`Stockholmskriget körs! Öppna http://localhost:${PORT} i webbläsaren.`));
 export { server };

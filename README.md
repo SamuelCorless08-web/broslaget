@@ -1,4 +1,4 @@
-# 🌉 Broslaget
+# 🌉 Stockholmskriget
 
 Ett strategispel för kompisgäng där Stockholms innerstad är spelplanen. 43 områden, 6 kontinenter,
 broar, färjor och Runtåget mellan Stadshagen och Gärdet. 2–6 spelare, och datorspelare om ni är för få.
@@ -21,7 +21,7 @@ Du behöver bara göra steg 1 en gång.
    ```
    npm start
    ```
-   När det står `Broslaget körs!` öppnar du <http://localhost:3000> i webbläsaren.
+   När det står `Stockholmskriget körs!` öppnar du <http://localhost:3000> i webbläsaren.
 5. Skriv ditt namn, tryck **Skapa nytt rum** och lägg till datorspelare om du vill testa själv.
 
 För att stänga av: tryck `Ctrl + C` i terminalfönstret. Nästa gång räcker steg 2 och 4.

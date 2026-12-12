@@ -1,4 +1,4 @@
-// Broslaget – webbklienten. Servern bestämmer allt; klienten visar läget och skickar drag.
+// Stockholmskriget – webbklienten. Servern bestämmer allt; klienten visar läget och skickar drag.
 import { MAP, TERRITORY, CONTINENT, NEIGHBORS } from '/shared/map.js';
 
 const $ = s => document.querySelector(s);
@@ -420,7 +420,7 @@ socket.on('state', s => {
   const wasTurn = myTurn();
   state = s;
   render();
-  if (!wasTurn && myTurn()) { document.title = '🔔 Din tur – Broslaget'; } else if (!myTurn()) document.title = 'Broslaget';
+  if (!wasTurn && myTurn()) { document.title = '🔔 Din tur – Stockholmskriget'; } else if (!myTurn()) document.title = 'Stockholmskriget';
 });
 
 // för felsökning i webbläsarens konsol
