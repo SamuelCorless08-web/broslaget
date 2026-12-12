@@ -111,3 +111,19 @@ button.linkish { background: none; border: none; color: #1b6fd8; text-decoration
 button.wide { width: 100%; }
 button.leave { margin-top: 1em; width: 100%; background: transparent; color: #6b7a85; border: 1px dashed #b9c3ca; }
 .lobby button.leave { margin-top: .4em; }
+
+/* turskylt */
+#turn-bar { font-size: 1.2em; padding: .8em 1em; }
+#turn-bar.mine { animation: pulse 1.2s ease-in-out infinite; box-shadow: 0 0 0 3px #ffd400; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 7px #ffd40088; } }
+#turn-announce { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 30; background: #0004; cursor: pointer; }
+#turn-announce.hidden { display: none; }
+.ta-card { background: #fffdf6; color: #222; border: 6px solid #555; border-radius: 18px; padding: 1.2em 2.4em; text-align: center; box-shadow: 0 10px 40px #0007; animation: pop .35s ease-out; }
+.ta-card.mine { background: #fff4b8; }
+.ta-big { font-size: 2.6em; font-weight: 800; line-height: 1.2; }
+.ta-big .dot { width: .6em; height: .6em; vertical-align: middle; }
+.ta-small { font-size: 1.1em; opacity: .75; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.picker { display: flex; align-items: center; gap: .8em; margin: .3em 0; }
+.picker button { font-size: 1.4em; width: 2em; height: 2em; padding: 0; }
+.pick-big { font-size: 2em; font-weight: 800; min-width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; }

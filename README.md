@@ -1,6 +1,6 @@
 # 🌉 Stockholmskriget
 
-Ett strategispel för kompisgäng där Stockholms innerstad är spelplanen. 43 områden, 6 kontinenter,
+Ett strategispel för kompisgäng där Stockholms innerstad är spelplanen. 42 områden, 6 kontinenter,
 broar, färjor och Runtåget mellan Stadshagen och Gärdet. 2–6 spelare, och datorspelare om ni är för få.
 
 ## Spela på din egen dator (första gången)
@@ -44,7 +44,7 @@ För att stänga av: tryck `Ctrl + C` i terminalfönstret. Nästa gång räcker 
 
 | Kontinent | Områden | Bonus |
 |---|---|---|
-| City & Gamla stan | 10 | +6 |
+| City & Gamla stan (Riddarholmen inkl. Helgeandsholmen) | 9 | +5 |
 | Södermalm (med Långholmen, Reimersholme) | 10 | +6 |
 | Kungsholmen (med Essingeöarna) | 8 | +5 |
 | Östermalm | 6 | +4 |

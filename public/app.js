@@ -215,7 +215,7 @@ function clickTerritory(id) {
   const g = state.game, mine = g.owner[id] === g.myIndex;
   if (g.phase === 'reinforce') {
     if (!mine) return toast('Placera trupper på dina egna områden.');
-    const n = placeAmount === 'all' ? g.reinforcements : Math.min(placeAmount, g.reinforcements);
+    const n = Math.max(1, Math.min(placeAmount, g.reinforcements));
     return send('place', { t: id, n });
   }
   if (g.phase === 'attack' || g.phase === 'fortify') {
@@ -255,7 +255,8 @@ function render() {
   }
   // turrad
   const tb = $('#turn-bar'); tb.style.background = cur.color;
-  $('#turn-text').textContent = g.phase === 'over' ? 'Spelet är slut' : (myTurn() ? 'Din tur!' : `${cur.name}s tur`) + ` · runda ${g.round}`;
+  $('#turn-text').textContent = g.phase === 'over' ? 'Spelet är slut' : (myTurn() ? '🔔 Din tur!' : `${cur.name}s tur`) + ` · runda ${g.round}`;
+  tb.classList.toggle('mine', myTurn());
   renderPanel(g);
   renderBattle(g);
   renderCards(g);
@@ -285,13 +286,16 @@ function renderPanel(g) {
   }
   const meCards = g.myCards.length;
   if (g.phase === 'reinforce') {
-    const amounts = [1, 3, 5].filter(n => n < g.reinforcements);
-    P.innerHTML = `<p class="big">Placera ${g.reinforcements} trupper</p>
-      ${meCards >= 5 ? '<p class="error">Du har 5 kort – byt in tre först (nedan).</p>' : '<p>Klicka på dina områden på kartan.</p>'}
-      <p class="muted">Antal per klick:</p>
-      <div class="btns">${amounts.map(n => `<button data-n="${n}" class="${placeAmount === n ? 'sel' : ''}">${n}</button>`).join('')}<button data-n="all" class="${placeAmount === 'all' || !amounts.includes(placeAmount) ? 'sel' : ''}">Alla (${g.reinforcements})</button></div>`;
-    if (placeAmount !== 'all' && !amounts.includes(placeAmount)) placeAmount = 'all';
-    for (const b of P.querySelectorAll('[data-n]')) b.onclick = () => { placeAmount = b.dataset.n === 'all' ? 'all' : Number(b.dataset.n); render(); };
+    placeAmount = Math.max(1, Math.min(placeAmount, g.reinforcements));
+    P.innerHTML = `<p class="big">Du har ${g.reinforcements} trupper att placera</p>
+      ${meCards >= 5 ? '<p class="error">Du har 5 kort – byt in tre först (nedan).</p>' : ''}
+      <p><b>1.</b> Välj hur många du vill lägga:</p>
+      <div class="picker"><button data-d="-1" ${placeAmount <= 1 ? 'disabled' : ''}>−</button><span class="pick-big">${placeAmount}</span><button data-d="1" ${placeAmount >= g.reinforcements ? 'disabled' : ''}>+</button></div>
+      <div class="btns"><button data-s="1">1</button><button data-s="half">Hälften</button><button data-s="all">Alla (${g.reinforcements})</button></div>
+      <p><b>2.</b> Klicka på ditt område på kartan där de ska stå.</p>
+      <p class="muted">Du kan dela upp dem på flera områden.</p>`;
+    for (const b of P.querySelectorAll('[data-d]')) b.onclick = () => { placeAmount += Number(b.dataset.d); render(); };
+    for (const b of P.querySelectorAll('[data-s]')) b.onclick = () => { const v = b.dataset.s; placeAmount = v === 'all' ? g.reinforcements : v === 'half' ? Math.ceil(g.reinforcements / 2) : 1; render(); };
     return;
   }
   if (g.phase === 'attack') {
@@ -416,12 +420,45 @@ socket.on('chat', m => {
   $('#chat').prepend(li);
 });
 
+let lastTurnKey = null;
 socket.on('state', s => {
   const wasTurn = myTurn();
   state = s;
+  if (myTurn() && !wasTurn) placeAmount = 1;
   render();
+  const g = s.game;
+  if (g && g.phase !== 'over') {
+    const key = `${g.round}:${g.turn}`;
+    if (lastTurnKey !== null && key !== lastTurnKey) announceTurn(g);
+    if (lastTurnKey === null && myTurn()) announceTurn(g);
+    lastTurnKey = key;
+  } else lastTurnKey = null;
   if (!wasTurn && myTurn()) { document.title = '🔔 Din tur – Stockholmskriget'; } else if (!myTurn()) document.title = 'Stockholmskriget';
 });
 
 // för felsökning i webbläsarens konsol
 window.broslaget = { get state() { return state; } };
+
+// stor skylt mitt på skärmen när turen går över till nästa spelare
+function announceTurn(g) {
+  const cur = g.players[g.turn], mine = g.turn === g.myIndex;
+  const box = $('#turn-announce');
+  box.innerHTML = mine
+    ? `<div class="ta-card mine" style="border-color:${cur.color}"><div class="ta-small">Runda ${g.round}</div><div class="ta-big">🔔 DIN TUR!</div><div class="ta-small">Placera dina trupper</div></div>`
+    : `<div class="ta-card" style="border-color:${cur.color}"><div class="ta-small">Runda ${g.round}</div><div class="ta-big"><span class="dot" style="background:${cur.color}"></span> ${esc(cur.name)}s tur</div></div>`;
+  box.classList.remove('hidden');
+  clearTimeout(announceTurn.t);
+  announceTurn.t = setTimeout(() => box.classList.add('hidden'), mine ? 3000 : 2000);
+  box.onclick = () => box.classList.add('hidden');
+  if (mine) { beep(); try { navigator.vibrate?.(300); } catch {} }
+}
+function beep() {
+  try {
+    const ac = beep.ac ||= new (window.AudioContext || window.webkitAudioContext)();
+    for (const [f, t0] of [[660, 0], [880, .18]]) {
+      const o = ac.createOscillator(), v = ac.createGain();
+      o.frequency.value = f; v.gain.setValueAtTime(.15, ac.currentTime + t0); v.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t0 + .3);
+      o.connect(v).connect(ac.destination); o.start(ac.currentTime + t0); o.stop(ac.currentTime + t0 + .3);
+    }
+  } catch {}
+}

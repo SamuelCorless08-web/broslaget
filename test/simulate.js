@@ -15,7 +15,7 @@ for (let g = 0; g < 200; g++) {
       if (!s.players[s.owner[t.id]].alive) throw new Error('Död spelare äger område');
     }
     const cards = s.players.reduce((a, p) => a + p.cards.length, 0) + s.deck.length;
-    if (cards !== 45) throw new Error('Kort försvann: ' + cards);
+    if (cards !== MAP.territories.length + 2) throw new Error('Kort försvann: ' + cards);
   }
   if (s.phase === 'over') { finished++; totalTurns += turns; }
 }
