@@ -1,0 +1,10 @@
+# Inställningar för gratis hosting på Render.
+services:
+  - type: web
+    name: broslaget
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health

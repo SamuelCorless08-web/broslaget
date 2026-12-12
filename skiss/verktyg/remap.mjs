@@ -1,0 +1,13 @@
+import fs from 'fs';
+import { MAP } from '/mnt/project-files/broslaget/shared/map.js';
+const newCont = {A:'A',B:'A',C:'C',D:'D',E:'E',F:'F',G:'G'};
+const H = {H1:'G',H2:'G',H3:'F',H4:'F'};
+for (const t of MAP.territories) t.continent = H[t.id] ?? newCont[t.continent];
+const old = Object.fromEntries(MAP.continents.map(c=>[c.id,c]));
+const defs = [['A','City & Gamla stan',6,'#c9a227'],['C','Vasastan',3,'#3f8f6b'],['D','Östermalm',4,'#b5563f'],['E','Djurgården',2,'#5a9e3a'],['F','Kungsholmen',5,'#3a78a8'],['G','Södermalm',6,'#c0607e']];
+MAP.continents = defs.map(([id,name,bonus,color])=>({id,name,bonus,color,territories:MAP.territories.filter(t=>t.continent===id).map(t=>t.id)}));
+MAP.links.push({a:'F6',b:'D5',type:'train',name:'Runtåget'});
+const src = fs.readFileSync('/mnt/project-files/broslaget/shared/map.js','utf8');
+const tail = src.slice(src.indexOf('\nexport const TERRITORY'));
+fs.writeFileSync('/mnt/project-files/broslaget/shared/map.js', `// Kartdata för Broslaget (v3: 6 kontinenter + runtåg Stadshagen–Gärdet).\n// x/y är gamla schematiska positioner; riktiga former finns i skiss/karta-geo.json.\nexport const MAP = ${JSON.stringify(MAP,null,1)};\n`+tail);
+console.log(MAP.continents.map(c=>c.name+' '+c.territories.length+' +'+c.bonus).join('\n'));

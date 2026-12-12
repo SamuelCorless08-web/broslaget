@@ -1,0 +1,427 @@
+// Broslaget – webbklienten. Servern bestämmer allt; klienten visar läget och skickar drag.
+import { MAP, TERRITORY, CONTINENT, NEIGHBORS } from '/shared/map.js';
+
+const $ = s => document.querySelector(s);
+const socket = io();
+const SVGNS = 'http://www.w3.org/2000/svg';
+const STORE = 'broslaget-session';
+const SYM = { bro: '🌉', farja: '⛴️', tag: '🚆', joker: '⭐' };
+const SYM_NAME = { bro: 'Bro', farja: 'Färja', tag: 'Tåg', joker: 'Joker' };
+
+let state = null;          // senaste {lobby, you, game}
+let sel = { from: null, to: null };
+let placeAmount = 1;
+let attackDice = 3;
+let chosenCards = new Set();
+let autoOcc = null;
+
+const urlCode = new URLSearchParams(location.search).get('rum');
+const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+$('#in-name').value = saved?.name || '';
+
+// ---------- hjälpfunktioner ----------
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function mix(hex, amount) { // ljusa upp en färg
+  const n = parseInt(hex.slice(1), 16), m = x => Math.round(x + (255 - x) * amount);
+  return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`;
+}
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id); }
+function send(type, data = {}) {
+  socket.emit('action', { type, ...data }, res => { if (!res?.ok) toast(res?.error || 'Något gick fel.'); });
+}
+
+// ---------- start / rum ----------
+function remember(code, token) { localStorage.setItem(STORE, JSON.stringify({ code, token, name: $('#in-name').value.trim() })); }
+function enterRoom(res) {
+  if (!res.ok) { $('#start-error').textContent = res.error; return; }
+  remember(res.code, res.token);
+  history.replaceState(null, '', `?rum=${res.code}`);
+}
+function myName() {
+  const n = $('#in-name').value.trim();
+  if (!n) { $('#start-error').textContent = 'Skriv ditt namn först.'; $('#in-name').focus(); return null; }
+  return n;
+}
+$('#btn-create').onclick = () => { const name = myName(); if (name) socket.emit('create', { name }, enterRoom); };
+$('#btn-join').onclick = () => { const name = myName(); if (name) socket.emit('join', { code: urlCode, name }, enterRoom); };
+$('#btn-join-code').onclick = () => { const name = myName(); if (name) socket.emit('join', { code: $('#in-code').value.trim(), name }, enterRoom); };
+if (urlCode) { $('#join-box').classList.remove('hidden'); $('#join-code').textContent = urlCode.toUpperCase(); $('#btn-create').textContent = 'Skapa ett eget rum istället'; $('#btn-create').classList.remove('primary'); }
+
+socket.on('connect', () => {
+  // försök återansluta till samma plats om vi har varit med i rummet förut
+  const s = JSON.parse(localStorage.getItem(STORE) || 'null');
+  const code = urlCode || s?.code;
+  if (s?.token && code && s.code === code.toUpperCase()) {
+    socket.emit('join', { code, token: s.token, name: s.name }, res => { if (!res.ok) { show('screen-start'); } });
+  } else show('screen-start');
+});
+socket.on('kicked', () => { localStorage.removeItem(STORE); state = null; show('screen-start'); toast('Du togs bort från rummet.'); });
+
+// ---------- lobby ----------
+$('#btn-copy').onclick = async () => {
+  const inp = $('#share-link'); inp.select();
+  try { await navigator.clipboard.writeText(inp.value); toast('Länken är kopierad!'); } catch { document.execCommand('copy'); }
+};
+$('#sel-timer').onchange = e => socket.emit('settings', { turnSeconds: Number(e.target.value) });
+$('#btn-bot').onclick = () => socket.emit('addBot');
+$('#btn-start').onclick = () => socket.emit('start', {}, res => { if (!res.ok && res.error) $('#lobby-error').textContent = res.error; });
+$('#btn-lobby').onclick = () => socket.emit('backToLobby');
+function leaveRoom() {
+  socket.emit('leave', {}, () => { localStorage.removeItem(STORE); location.href = location.pathname; });
+}
+$('#btn-leave').onclick = leaveRoom;
+$('#btn-leave-game').onclick = () => { if (confirm('Vill du lämna spelet? En datorspelare tar över din plats.')) leaveRoom(); };
+
+const PLAYER_COLORS = ['#d7263d', '#1b6fd8', '#f0a202', '#2e9e44', '#8e44ad', '#00a6a6'];
+function renderLobby(lobby, you) {
+  show('screen-lobby');
+  $('#lobby-code').textContent = lobby.code;
+  $('#share-link').value = `${location.origin}${location.pathname}?rum=${lobby.code}`;
+  const host = lobby.hostId === you;
+  $('#lobby-members').innerHTML = lobby.members.map(m => `<li><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.id === lobby.hostId ? ' 👑' : ''}${m.bot ? ' 🤖' : ''}${m.id === you ? ' <span class="muted">(du)</span>' : ''}${!m.online ? ' <span class="muted">(frånkopplad)</span>' : ''}${host && m.id !== you ? `<button class="kick" data-id="${m.id}">✕</button>` : ''}</li>`).join('');
+  for (const b of document.querySelectorAll('.kick')) b.onclick = () => socket.emit('kick', { id: b.dataset.id });
+  const me = lobby.members.find(m => m.id === you);
+  const used = new Set(lobby.members.filter(m => m.id !== you).map(m => m.color));
+  $('#color-pick').innerHTML = PLAYER_COLORS.filter(c => !used.has(c)).map(c => `<button title="Välj färg" style="background:${c}" class="${me?.color === c ? 'sel' : ''}" data-c="${c}"></button>`).join('');
+  for (const b of document.querySelectorAll('#color-pick button')) b.onclick = () => socket.emit('setColor', { color: b.dataset.c });
+  $('#host-controls').classList.toggle('hidden', !host);
+  $('#guest-wait').classList.toggle('hidden', host);
+  $('#sel-timer').value = String(lobby.turnSeconds);
+  $('#btn-bot').disabled = lobby.members.length >= 6;
+  $('#btn-start').disabled = lobby.members.length < 2;
+}
+
+// ---------- kartan ----------
+const svg = $('#map');
+const [VX, VY, VW, VH] = MAP.viewBox;
+let view = { x: VX - 20, y: VY - 20, w: VW + 40, h: VH + 40 };
+const full = { ...view };
+function applyView() { svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); }
+applyView();
+
+const layers = {};
+function buildMap() {
+  el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, fill: '#a9cfe4' }, svg);
+  el('path', { d: MAP.land, fill: '#e9e4d6', stroke: '#c9c1aa', 'stroke-width': .6, 'fill-rule': 'evenodd' }, svg);
+  layers.terr = el('g', {}, svg);
+  layers.cont = el('g', { 'pointer-events': 'none' }, svg);
+  layers.links = el('g', { 'pointer-events': 'none' }, svg);
+  layers.badges = el('g', {}, svg);
+  for (const t of MAP.territories) {
+    const p = el('path', { d: t.d, class: 'terr', 'fill-rule': 'evenodd', 'data-id': t.id }, layers.terr);
+    t.el = p;
+  }
+  for (const [c, d] of Object.entries(MAP.continentOutlines)) {
+    el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-width': 7.5, 'stroke-linejoin': 'round' }, layers.cont);
+    el('path', { d, fill: 'none', stroke: CONTINENT[c].color, 'stroke-width': 4, 'stroke-linejoin': 'round' }, layers.cont);
+  }
+  for (const l of MAP.links) {
+    if (l.type === 'bridge') {
+      const [[x1, y1], [x2, y2]] = l.p; const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, e = 5;
+      const a = { x1: x1 - dx / L * e, y1: y1 - dy / L * e, x2: x2 + dx / L * e, y2: y2 + dy / L * e };
+      el('line', { ...a, stroke: '#4a3b2e', 'stroke-width': 5 }, layers.links);
+      el('line', { ...a, stroke: '#e8dcc0', 'stroke-width': 1.8 }, layers.links);
+    } else if (l.type === 'ferry') {
+      const [[x1, y1], [x2, y2]] = l.p; const mx = (x1 + x2) / 2 + (y2 - y1) * .15, my = (y1 + y2) / 2 - (x2 - x1) * .15;
+      el('path', { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, fill: 'none', stroke: '#fff', 'stroke-width': 2, 'stroke-dasharray': '6 5' }, layers.links);
+    } else if (l.type === 'train') {
+      const a = TERRITORY[l.a], b = TERRITORY[l.b];
+      const rail = d => { el('path', { d, fill: 'none', stroke: '#2b2b2b', 'stroke-width': 5 }, layers.links); el('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': 2.2, 'stroke-dasharray': '5 4' }, layers.links); };
+      rail(`M${a.x - 12},${a.y} C${a.x - 80},${a.y - 10} 60,${a.y - 60} -20,${a.y - 70}`);
+      rail(`M${b.x + 12},${b.y} C${b.x + 80},${b.y + 10} 940,${b.y - 40} 1020,${b.y - 50}`);
+      const tag = (x, y, anchor, txt) => { const t = el('text', { x, y, class: 'tname', style: `text-anchor:${anchor};font-size:10px` }, layers.links); t.textContent = txt; };
+      tag(-14, a.y - 80, 'start', '🚆 Runtåget → Gärdet'); tag(1014, b.y - 60, 'end', 'Stadshagen ← Runtåget 🚆');
+    }
+  }
+  for (const t of MAP.territories) {
+    const g = el('g', { class: 'badge', 'data-id': t.id }, layers.badges);
+    t.circle = el('circle', { cx: t.x, cy: t.y, r: 10 }, g);
+    t.num = el('text', { x: t.x, y: t.y + 3.7 }, g);
+    const n = el('text', { x: t.x, y: t.y + 20, class: 'tname' }, layers.badges); n.textContent = t.name;
+    t.badge = g;
+  }
+}
+buildMap();
+
+// panorera och zooma
+let drag = null;
+svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, v: { ...view }, moved: false }; svg.setPointerCapture(e.pointerId); });
+svg.addEventListener('pointermove', e => {
+  showTooltip(e);
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.hypot(dx, dy) > 6) { drag.moved = true; svg.classList.add('dragging'); }
+  if (!drag.moved) return;
+  const k = view.w / svg.clientWidth > view.h / svg.clientHeight ? view.w / svg.clientWidth : view.h / svg.clientHeight;
+  view.x = drag.v.x - dx * k; view.y = drag.v.y - dy * k; applyView();
+});
+svg.addEventListener('pointerleave', () => $('#tooltip').classList.add('hidden'));
+svg.addEventListener('pointerup', e => {
+  svg.classList.remove('dragging');
+  const wasDrag = drag?.moved; drag = null;
+  if (wasDrag) return;
+  const target = document.elementFromPoint(e.clientX, e.clientY);
+  const id = target?.closest?.('[data-id]')?.dataset.id;
+  if (id) clickTerritory(id);
+});
+function zoomAt(f, cx, cy) {
+  const nw = Math.min(full.w * 1.2, Math.max(120, view.w * f)); const r = nw / view.w;
+  view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.w = nw; view.h = view.h * r; applyView();
+}
+function svgPoint(e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+svg.addEventListener('wheel', e => { e.preventDefault(); const p = svgPoint(e); zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.x, p.y); }, { passive: false });
+$('#z-in').onclick = () => zoomAt(1 / 1.4, view.x + view.w / 2, view.y + view.h / 2);
+$('#z-out').onclick = () => zoomAt(1.4, view.x + view.w / 2, view.y + view.h / 2);
+$('#z-reset').onclick = () => { view = { ...full }; applyView(); };
+
+function showTooltip(e) {
+  const tip = $('#tooltip');
+  const id = e.target?.closest?.('[data-id]')?.dataset.id;
+  if (!id || !state?.game || drag?.moved) { tip.classList.add('hidden'); return; }
+  const g = state.game, t = TERRITORY[id], o = g.players[g.owner[id]];
+  tip.innerHTML = `<b>${esc(t.name)}</b> · ${esc(CONTINENT[t.continent].name)}<br>${esc(o.name)}: ${g.armies[id]} trupper`;
+  const r = $('#map-wrap').getBoundingClientRect();
+  tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px';
+  tip.classList.remove('hidden');
+}
+
+// ---------- spelets logik i klienten ----------
+const myTurn = () => state?.game && state.game.turn === state.game.myIndex && state.game.phase !== 'over';
+function reachable(from) {
+  const g = state.game, p = g.owner[from], seen = new Set([from]), q = [from];
+  while (q.length) for (const n of NEIGHBORS[q.pop()]) if (!seen.has(n) && g.owner[n] === p) { seen.add(n); q.push(n); }
+  seen.delete(from); return seen;
+}
+function targetsFor(from) {
+  const g = state.game;
+  if (!from) return new Set();
+  if (g.phase === 'attack') return new Set(NEIGHBORS[from].filter(n => g.owner[n] !== g.myIndex));
+  if (g.phase === 'fortify') return reachable(from);
+  return new Set();
+}
+
+function clickTerritory(id) {
+  if (!myTurn()) return;
+  const g = state.game, mine = g.owner[id] === g.myIndex;
+  if (g.phase === 'reinforce') {
+    if (!mine) return toast('Placera trupper på dina egna områden.');
+    const n = placeAmount === 'all' ? g.reinforcements : Math.min(placeAmount, g.reinforcements);
+    return send('place', { t: id, n });
+  }
+  if (g.phase === 'attack' || g.phase === 'fortify') {
+    if (sel.from && targetsFor(sel.from).has(id)) {
+      sel.to = id;
+      if (g.phase === 'attack') attackDice = Math.min(3, g.armies[sel.from] - 1);
+      return render();
+    }
+    if (mine) {
+      if (g.armies[id] < 2) { toast(g.phase === 'attack' ? 'Du behöver minst 2 trupper för att anfalla härifrån.' : 'Minst en trupp måste stanna kvar.'); sel = { from: null, to: null }; return render(); }
+      sel = { from: sel.from === id ? null : id, to: null }; return render();
+    }
+    if (g.phase === 'attack') toast('Välj först ett av dina områden som gränsar hit.');
+  }
+}
+
+function render() {
+  if (!state) return;
+  const { lobby, game: g, you } = state;
+  if (!g) return renderLobby(lobby, you);
+  show('screen-game');
+  $('#tooltip').classList.add('hidden');
+  const cur = g.players[g.turn];
+  // kartan
+  if (!(sel.from && g.owner[sel.from] === g.myIndex) || !myTurn() || !['attack', 'fortify'].includes(g.phase)) sel = { from: null, to: null };
+  const targets = targetsFor(sel.from);
+  for (const t of MAP.territories) {
+    const p = g.players[g.owner[t.id]];
+    t.el.setAttribute('fill', mix(p.color, .45));
+    t.el.classList.toggle('src', t.id === sel.from);
+    t.el.classList.toggle('target', targets.has(t.id) && t.id !== sel.to);
+    t.el.classList.toggle('dim', !!sel.from && t.id !== sel.from && !targets.has(t.id));
+    if (t.id === sel.to) t.el.classList.add('src');
+    t.circle.setAttribute('fill', p.color);
+    const old = t.num.textContent; t.num.textContent = g.armies[t.id];
+    if (old && old !== String(g.armies[t.id])) { t.badge.classList.remove('flash'); void t.badge.getBBox(); t.badge.classList.add('flash'); }
+  }
+  // turrad
+  const tb = $('#turn-bar'); tb.style.background = cur.color;
+  $('#turn-text').textContent = g.phase === 'over' ? 'Spelet är slut' : (myTurn() ? 'Din tur!' : `${cur.name}s tur`) + ` · runda ${g.round}`;
+  renderPanel(g);
+  renderBattle(g);
+  renderCards(g);
+  // spelare
+  $('#players').innerHTML = '<tr class="muted"><td></td><td></td><td class="num" title="Områden">🗺️</td><td class="num" title="Trupper">⚔️</td><td class="num" title="Trupper nästa tur">➕</td><td class="num" title="Kort">🃏</td></tr>' +
+    g.players.map((p, i) => `<tr class="${i === g.turn ? 'cur' : ''} ${p.alive ? '' : 'dead'}"><td><span class="dot" style="background:${p.color}"></span></td><td>${esc(p.name)}${p.bot ? ' 🤖' : ''}${i === g.myIndex ? ' (du)' : ''}${offline(p) ? ' <span class="muted" title="Frånkopplad">💤</span>' : ''}</td><td class="num">${p.territories}</td><td class="num">${p.armies}</td><td class="num">${p.income}</td><td class="num">${p.cardCount}</td></tr>`).join('');
+  // slut
+  $('#gameover').classList.toggle('hidden', g.phase !== 'over');
+  if (g.phase === 'over') {
+    const w = g.players[g.winner];
+    $('#winner-text').textContent = g.winner === g.myIndex ? '🏆 Du vann! Hela Stockholm är ditt!' : `🏆 ${w.name} vann!`;
+    const host = lobby.hostId === you;
+    $('#btn-lobby').classList.toggle('hidden', !host);
+    $('#gameover-wait').textContent = host ? '' : 'Värden kan starta ett nytt parti.';
+  }
+}
+function offline(p) { const m = state.lobby.members.find(x => x.name === p.name && x.color === p.color); return m && !m.online; }
+
+function renderPanel(g) {
+  const P = $('#panel');
+  const cur = g.players[g.turn];
+  if (g.phase === 'over') { P.innerHTML = '<p class="big">Spelet är slut.</p>'; return; }
+  if (!myTurn()) {
+    const what = { reinforce: 'placerar trupper', attack: 'anfaller', occupy: 'flyttar in trupper', fortify: 'förflyttar' }[g.phase];
+    P.innerHTML = `<p class="big">Väntar på ${esc(cur.name)}…</p><p class="muted">${esc(cur.name)} ${what}.</p>`;
+    return;
+  }
+  const meCards = g.myCards.length;
+  if (g.phase === 'reinforce') {
+    const amounts = [1, 3, 5].filter(n => n < g.reinforcements);
+    P.innerHTML = `<p class="big">Placera ${g.reinforcements} trupper</p>
+      ${meCards >= 5 ? '<p class="error">Du har 5 kort – byt in tre först (nedan).</p>' : '<p>Klicka på dina områden på kartan.</p>'}
+      <p class="muted">Antal per klick:</p>
+      <div class="btns">${amounts.map(n => `<button data-n="${n}" class="${placeAmount === n ? 'sel' : ''}">${n}</button>`).join('')}<button data-n="all" class="${placeAmount === 'all' || !amounts.includes(placeAmount) ? 'sel' : ''}">Alla (${g.reinforcements})</button></div>`;
+    if (placeAmount !== 'all' && !amounts.includes(placeAmount)) placeAmount = 'all';
+    for (const b of P.querySelectorAll('[data-n]')) b.onclick = () => { placeAmount = b.dataset.n === 'all' ? 'all' : Number(b.dataset.n); render(); };
+    return;
+  }
+  if (g.phase === 'attack') {
+    let h = '<p class="big">Anfall!</p>';
+    if (!sel.from) h += '<p>Klicka på ett av dina områden (minst 2 trupper) som du vill anfalla från.</p>';
+    else if (!sel.to) h += `<p>Från <b>${esc(TERRITORY[sel.from].name)}</b> (${g.armies[sel.from]}). Klicka på en fiende med gul streckad kant.</p>`;
+    else {
+      const enemy = g.players[g.owner[sel.to]];
+      h += `<div class="versus">
+          <div class="side"><span class="dot" style="background:${g.players[g.myIndex].color}"></span><b>${esc(TERRITORY[sel.from].name)}</b><span class="n">${g.armies[sel.from]}</span></div>
+          <div class="vs">⚔️</div>
+          <div class="side"><span class="dot" style="background:${enemy.color}"></span><b>${esc(TERRITORY[sel.to].name)}</b><span class="n">${g.armies[sel.to]}</span></div>
+        </div>
+        <div class="attack-btns">
+          <button id="b-blitz" class="big-btn blitz">⚡ Blitz!</button>
+          <button id="b-cancel" class="linkish">Välj ett annat mål</button>
+        </div>`;
+    }
+    h += `<div class="btns"><button id="b-endatk" class="wide">Klar med anfall ➜ förflytta</button></div>`;
+    P.innerHTML = h;
+    if ($('#b-cancel')) $('#b-cancel').onclick = () => { sel = { from: null, to: null }; render(); };
+    if ($('#b-blitz')) $('#b-blitz').onclick = () => doAttack(true);
+    $('#b-endatk').onclick = () => { sel = { from: null, to: null }; send('endAttack'); };
+    return;
+  }
+  if (g.phase === 'occupy') {
+    const { from, to, min, max } = g.occupy;
+    if (min === max) { const k = `${g.round}:${to}`; if (autoOcc !== k) { autoOcc = k; send('occupy', { n: max }); } P.innerHTML = '<p class="big">Flyttar in…</p>'; return; }
+    P.innerHTML = `<p class="big">🎉 Du tog ${esc(TERRITORY[to].name)}!</p><p class="muted">Hur många trupper flyttar in?</p>
+      ${picker(min, max)}
+      <button id="b-occ" class="primary big-btn">Flytta in</button>`;
+    bindPicker(min, max);
+    $('#b-occ').onclick = () => send('occupy', { n: pickVal });
+    return;
+  }
+  if (g.phase === 'fortify') {
+    let h = '<p class="big">Förflytta (en gång)</p>';
+    if (!sel.from) h += '<p>Klicka på ett eget område att flytta från, eller avsluta turen.</p>';
+    else if (!sel.to) h += `<p>Från <b>${esc(TERRITORY[sel.from].name)}</b>. Klicka på ett eget område som hänger ihop (gul streckad kant).</p>`;
+    else {
+      const max = g.armies[sel.from] - 1;
+      h += `<p><b>${esc(TERRITORY[sel.from].name)}</b> ➜ <b>${esc(TERRITORY[sel.to].name)}</b></p>
+        ${picker(1, max)}
+        <button id="b-fort" class="primary big-btn">Flytta och avsluta turen</button>
+        <button id="b-cancel" class="linkish">Välj något annat</button>`;
+    }
+    h += '<div class="btns"><button id="b-end" class="wide">Avsluta turen utan att flytta</button></div>';
+    P.innerHTML = h;
+    if ($('#b-fort')) {
+      bindPicker(1, g.armies[sel.from] - 1);
+      $('#b-fort').onclick = () => { send('fortify', { from: sel.from, to: sel.to, n: pickVal }); sel = { from: null, to: null }; };
+      $('#b-cancel').onclick = () => { sel = { from: null, to: null }; render(); };
+    }
+    $('#b-end').onclick = () => { sel = { from: null, to: null }; send('endTurn'); };
+  }
+}
+
+let pickVal = 1;
+function picker(min, max) {
+  pickVal = max;
+  return `<div class="picker"><button data-p="-1" class="round">−</button><span id="pick-n" class="pick-n">${max}</span><button data-p="1" class="round">+</button></div>
+    <div class="pick-quick"><button data-q="min">Minst (${min})</button><button data-q="max" class="sel">Alla (${max})</button></div>`;
+}
+function bindPicker(min, max) {
+  const upd = () => {
+    $('#pick-n').textContent = pickVal;
+    for (const b of document.querySelectorAll('[data-q]')) b.classList.toggle('sel', (b.dataset.q === 'min' && pickVal === min) || (b.dataset.q === 'max' && pickVal === max));
+  };
+  for (const b of document.querySelectorAll('[data-p]')) b.onclick = () => { pickVal = Math.min(max, Math.max(min, pickVal + Number(b.dataset.p))); upd(); };
+  for (const b of document.querySelectorAll('[data-q]')) b.onclick = () => { pickVal = b.dataset.q === 'min' ? min : max; upd(); };
+}
+
+function doAttack(blitz) {
+  const from = sel.from, to = sel.to;
+  socket.emit('action', { type: 'attack', from, to, dice: attackDice, blitz }, res => {
+    if (!res?.ok) return toast(res?.error || 'Något gick fel.');
+    const g = state.game;
+    if (res.result.conquered) sel = { from: null, to: null };
+    else if (g && g.armies[from] < 2) sel = { from: null, to: null };
+    render();
+  });
+}
+
+function renderBattle(g) {
+  const b = g.lastBattle, B = $('#battle');
+  if (!b || !b.dice) { B.innerHTML = ''; return; }
+  const att = g.players[g.owner[b.from]];
+  B.innerHTML = `<div class="box"><b>${esc(TERRITORY[b.from].name)} ➜ ${esc(TERRITORY[b.to].name)}</b>${b.blitz ? ` · blitz, ${b.rounds} kast` : ''}
+    <div class="dice">${b.dice.a.map(d => `<span class="die a" style="background:${att.color}">${d}</span>`).join('')}</div>
+    <div class="dice">${b.dice.d.map(d => `<span class="die d">${d}</span>`).join('')}</div>
+    Anfallaren förlorade ${b.attackerLost}, försvararen ${b.defenderLost}.${b.conquered ? ' <b>Erövrat!</b>' : ''}</div>`;
+}
+
+function renderCards(g) {
+  const C = $('#cards-box'); const cards = g.myCards;
+  if (!cards.length) { C.innerHTML = ''; chosenCards.clear(); return; }
+  for (const i of [...chosenCards]) if (i >= cards.length) chosenCards.delete(i);
+  const canTrade = myTurn() && (g.phase === 'reinforce' || (g.phase === 'attack' && cards.length >= 5));
+  C.innerHTML = `<h4>Dina kort (nästa byte ger ${g.nextTrade} trupper)</h4><div class="cards">${cards.map((c, i) => `<div class="cardx ${chosenCards.has(i) ? 'sel' : ''}" data-i="${i}"><span class="sym">${SYM[c.sym]}</span>${c.t ? esc(TERRITORY[c.t].name) : 'Joker'}<span class="muted">${SYM_NAME[c.sym]}</span></div>`).join('')}</div>
+    ${canTrade ? `<button id="b-trade" class="primary" ${chosenCards.size === 3 ? '' : 'disabled'}>Byt in 3 kort</button>` : '<p class="muted">Kort byts in i början av din tur. Tre lika eller tre olika.</p>'}`;
+  for (const d of C.querySelectorAll('.cardx')) d.onclick = () => { const i = Number(d.dataset.i); chosenCards.has(i) ? chosenCards.delete(i) : chosenCards.size < 3 && chosenCards.add(i); render(); };
+  if ($('#b-trade')) $('#b-trade').onclick = () => { send('trade', { cards: [...chosenCards] }); chosenCards.clear(); };
+}
+
+// timer
+setInterval(() => {
+  const g = state?.game, t = $('#timer');
+  if (!g?.turnDeadline || g.phase === 'over') { t.textContent = ''; return; }
+  const s = Math.max(0, Math.round((g.turnDeadline - Date.now()) / 1000));
+  t.textContent = `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  t.classList.toggle('low', s <= 15);
+}, 250);
+
+// legend
+$('#legend').innerHTML = MAP.continents.map(c => `<li><span class="dot" style="background:${c.color}"></span>${esc(c.name)} <b>+${c.bonus}</b> <span class="muted">(${c.territories.length} områden)</span></li>`).join('') +
+  '<li class="muted">🌉 bro · ⛴️ färja (streckad) · 🚆 Runtåget Stadshagen–Gärdet</li>';
+
+// chatt
+$('#chat-form').onsubmit = e => { e.preventDefault(); const v = $('#chat-in').value.trim(); if (v) socket.emit('chat', { text: v }); $('#chat-in').value = ''; };
+socket.on('chat', m => {
+  const li = document.createElement('li'); li.innerHTML = `<b style="color:${m.color}">${esc(m.name)}:</b> ${esc(m.text)}`;
+  $('#chat').prepend(li);
+});
+
+socket.on('state', s => {
+  const wasTurn = myTurn();
+  state = s;
+  render();
+  if (!wasTurn && myTurn()) { document.title = '🔔 Din tur – Broslaget'; } else if (!myTurn()) document.title = 'Broslaget';
+});
+
+// för felsökning i webbläsarens konsol
+window.broslaget = { get state() { return state; } };

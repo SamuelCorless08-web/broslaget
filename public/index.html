@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Broslaget</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌉</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Startsida -->
+  <section id="screen-start" class="screen">
+    <div class="card start">
+      <h1>🌉 Broslaget</h1>
+      <p class="tag">Ta över Stockholms innerstad – bro för bro.</p>
+      <label>Ditt namn <input id="in-name" maxlength="16" placeholder="t.ex. Samuel"></label>
+      <div id="join-box" class="hidden">
+        <p>Du är inbjuden till rum <b id="join-code"></b>.</p>
+        <button id="btn-join" class="primary">Gå med i rummet</button>
+      </div>
+      <button id="btn-create" class="primary">Skapa nytt rum</button>
+      <details>
+        <summary>Har du en rumskod?</summary>
+        <div class="row"><input id="in-code" maxlength="4" placeholder="ABCD"><button id="btn-join-code">Gå med</button></div>
+      </details>
+      <p id="start-error" class="error"></p>
+      <details class="rules">
+        <summary>Så spelar man</summary>
+        <ol>
+          <li><b>Förstärk:</b> I början av din tur får du trupper: antal områden delat med 3 (minst 3), plus bonus för varje kontinent du äger helt. Klicka på dina områden för att placera dem.</li>
+          <li><b>Anfall:</b> Klicka på ditt område och sedan på ett grannområde. Tryck <i>Blitz</i> så slås tärningarna tills någon vinner. Högsta mot högsta – lika vinner försvararen.</li>
+          <li><b>Förflytta:</b> Flytta en gång trupper mellan två av dina områden som hänger ihop.</li>
+          <li><b>Kort:</b> Erövrar du minst ett område under turen får du ett kort. Tre lika eller tre olika symboler (🌉 ⛴️ 🚆) kan bytas mot fler trupper.</li>
+          <li>Grannar är områden som delar gräns, eller har en bro, färja eller Runtåget mellan sig. Den som tar hela Stockholm vinner!</li>
+        </ol>
+      </details>
+    </div>
+  </section>
+
+  <!-- Lobby -->
+  <section id="screen-lobby" class="screen hidden">
+    <div class="card lobby">
+      <h2>Rum <span id="lobby-code" class="code"></span></h2>
+      <p>Skicka länken till dina kompisar:</p>
+      <div class="row"><input id="share-link" readonly><button id="btn-copy">Kopiera</button></div>
+      <h3>Spelare</h3>
+      <ul id="lobby-members"></ul>
+      <div id="color-pick" class="colors"></div>
+      <div id="host-controls">
+        <label>Tid per tur
+          <select id="sel-timer">
+            <option value="0">Ingen gräns</option><option value="60">1 minut</option><option value="90">1,5 minuter</option>
+            <option value="120">2 minuter</option><option value="180">3 minuter</option><option value="300">5 minuter</option>
+          </select>
+        </label>
+        <div class="row">
+          <button id="btn-bot">+ Lägg till datorspelare</button>
+          <button id="btn-start" class="primary">Starta spelet</button>
+        </div>
+      </div>
+      <p id="guest-wait" class="muted">Väntar på att värden startar spelet…</p>
+      <p id="lobby-error" class="error"></p>
+      <button id="btn-leave" class="leave">← Lämna rummet</button>
+    </div>
+  </section>
+
+  <!-- Spelet -->
+  <section id="screen-game" class="screen hidden">
+    <div id="map-wrap">
+      <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="zoom">
+        <button id="z-in" title="Zooma in">+</button><button id="z-out" title="Zooma ut">−</button><button id="z-reset" title="Hela kartan">⤢</button>
+      </div>
+      <div id="tooltip" class="hidden"></div>
+    </div>
+    <aside id="side">
+      <div id="turn-bar"><span id="turn-text"></span><span id="timer"></span></div>
+      <div id="panel"></div>
+      <div id="battle"></div>
+      <div id="cards-box"></div>
+      <h4>Spelare</h4>
+      <table id="players"></table>
+      <details id="legend-box" open><summary>Kontinenter</summary><ul id="legend"></ul></details>
+      <h4>Chatt</h4>
+      <ul id="chat"></ul>
+      <form id="chat-form" class="row"><input id="chat-in" maxlength="200" placeholder="Skriv något…"><button>Skicka</button></form>
+      <button id="btn-leave-game" class="leave">← Lämna spelet</button>
+    </aside>
+    <div id="gameover" class="overlay hidden"><div class="card"><h2 id="winner-text"></h2><button id="btn-lobby" class="primary hidden">Tillbaka till lobbyn</button><p id="gameover-wait" class="muted"></p></div></div>
+  </section>
+
+  <div id="toast" class="hidden"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
