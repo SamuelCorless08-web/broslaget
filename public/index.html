@@ -6,7 +6,7 @@
   <title>Stockholmskriget</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌉</text></svg>">
   <link rel="preload" href="fonts/luckiest-guy-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <!-- Startskärm: "Tryck för att starta" -->
@@ -58,28 +58,34 @@
 
   <!-- Lobby -->
   <section id="screen-lobby" class="screen menu-bg hidden">
-    <div class="card lobby game-card">
-      <h2>Rum <span id="lobby-code" class="code"></span></h2>
-      <p>Skicka länken till dina kompisar:</p>
-      <div class="row"><input id="share-link" readonly><button id="btn-copy">Kopiera</button></div>
-      <h3>Spelare</h3>
-      <ul id="lobby-members"></ul>
-      <div id="color-pick" class="colors"></div>
-      <div id="host-controls">
-        <label>Tid per tur
-          <select id="sel-timer">
-            <option value="0">Ingen gräns</option><option value="60">1 minut</option><option value="90">1,5 minuter</option>
-            <option value="120">2 minuter</option><option value="180">3 minuter</option><option value="300">5 minuter</option>
-          </select>
-        </label>
-        <div class="row">
-          <button id="btn-bot">+ Lägg till datorspelare</button>
-          <button id="btn-start" class="primary">Starta spelet</button>
+    <div class="rays"></div>
+    <svg class="skyline" viewBox="0 0 1200 220" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <path d="M0 220V150h40v-20h30v30h25v-50h12l6-40 6 40h12v50h30v-30h40v20h35v-60h20v-25h10v-35l8-25 8 25v35h10v25h20v60h30v-25h45v35h28V120h18l14-70 14 70h18v40h40v-30h30v30h22v-45h50v45h30v-20h35v-55h8V70h6l10-48 10 48h6v35h8v55h40v-30h40v30h30v-60h16l12-30 12 30h16v60h40v-25h30v25h45v-40h35v40h30v-15h40v15h40v-30h30v60z"/>
+    </svg>
+    <div class="menu lobby">
+      <div class="menu-logo small"><span class="t1">Stockholms</span><span class="t2">kriget</span></div>
+      <div class="menu-panel">
+        <div class="room-head"><span class="plate">Rum</span><span id="lobby-code" class="room-code"></span></div>
+        <span class="plate">Bjud in kompisar</span>
+        <div class="code-row"><input id="share-link" readonly><button id="btn-copy" class="game-btn small">Kopiera</button></div>
+        <span class="plate">Spelare</span>
+        <ul id="lobby-members"></ul>
+        <span class="plate">Din färg</span>
+        <div id="color-pick" class="colors"></div>
+        <div id="host-controls">
+          <label class="plate"><span>Tid per tur</span>
+            <select id="sel-timer">
+              <option value="0">Ingen gräns</option><option value="60">1 minut</option><option value="90">1,5 minuter</option>
+              <option value="120">2 minuter</option><option value="180">3 minuter</option><option value="300">5 minuter</option>
+            </select>
+          </label>
+          <button id="btn-bot" class="game-btn ghost">+ Datorspelare</button>
+          <button id="btn-start" class="game-btn play primary">Starta spelet</button>
         </div>
+        <p id="guest-wait" class="waiting">Väntar på att värden startar spelet…</p>
+        <p id="lobby-error" class="error"></p>
+        <button id="btn-leave" class="leave">← Lämna rummet</button>
       </div>
-      <p id="guest-wait" class="muted">Väntar på att värden startar spelet…</p>
-      <p id="lobby-error" class="error"></p>
-      <button id="btn-leave" class="leave">← Lämna rummet</button>
     </div>
   </section>
 
@@ -93,6 +99,8 @@
         <button id="z-in" title="Zooma in">+</button><button id="z-out" title="Zooma ut">−</button><button id="z-reset" title="Hela kartan">⤢</button>
       </div>
       <div id="tooltip" class="hidden"></div>
+      <div id="action-pop" class="hidden"></div>
+      <div id="map-bar" class="hidden"></div>
     </div>
     <aside id="side">
       <div id="turn-bar"><span id="turn-text"></span><span id="timer"></span></div>
@@ -114,6 +122,6 @@
   <div id="toast" class="hidden"></div>
   <div id="turn-announce" class="hidden"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

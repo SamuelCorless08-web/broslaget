@@ -15,7 +15,7 @@ label { display: flex; flex-direction: column; gap: .3em; margin: .6em 0; font-w
 .muted { color: #6b7a85; }
 
 .screen { min-height: 100%; }
-#screen-lobby { display: grid; place-items: center; padding: 1em; }
+#screen-lobby { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 1.2em; min-height: 100vh; }
 .card { background: #fff; border-radius: 14px; padding: 1.5em; box-shadow: 0 10px 40px #0005; width: min(460px, 100%); }
 details { margin: .8em 0; }
 summary { cursor: pointer; font-weight: 600; }
@@ -200,8 +200,40 @@ button.game-btn.ghost:hover:not(:disabled) { background: linear-gradient(#9b72ff
 #rules { z-index: 600; }
 
 /* lobbyn i samma stil */
-#screen-lobby > .rays, #screen-lobby > .skyline { display: none; }
-.game-card { position: relative; z-index: 1; border: 4px solid #1a0b4a; box-shadow: 0 8px 0 #1a0b4a, 0 16px 40px #0008; }
-.game-card h2, .game-card h3 { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; color: #1a0b4a; letter-spacing: .03em; }
-.game-card #btn-start { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; letter-spacing: .05em; font-size: 1.2em; background: linear-gradient(#ffe066, #ffb800); color: #1a0b4a; border: 3px solid #1a0b4a; }
+.menu-logo.small { font-size: clamp(26px, 6vw, 44px); }
+.room-head { display: flex; align-items: center; justify-content: space-between; }
+.room-code { font-family: 'Luckiest Guy', Impact, sans-serif; font-size: 2.2em; color: #fff; letter-spacing: .15em; text-shadow: 0 3px 0 #1a0b4a; }
+#screen-lobby .menu-panel select { font-family: system-ui, sans-serif; font-size: 1em; padding: .55em; border-radius: 10px; border: 3px solid #1a0b4a; }
+#screen-lobby #share-link { font-size: .9em; font-weight: 500; letter-spacing: 0; text-align: left; text-transform: none; }
+#screen-lobby #lobby-members { margin: 0; }
+#screen-lobby #lobby-members li { color: #fff; font-weight: 700; font-size: 1.1em; border-bottom: 1px solid #ffffff22; padding: .5em .2em; }
+#screen-lobby #lobby-members .muted { color: #c9b8ff; font-weight: 500; }
+#screen-lobby #lobby-members .kick { background: #ff5e62; color: #fff; border: 2px solid #1a0b4a; border-radius: 8px; }
+#screen-lobby .dot { width: 18px; height: 18px; }
+#screen-lobby .colors button { width: 38px; height: 38px; }
+#screen-lobby .colors button.sel { box-shadow: 0 0 0 3px #ffd23f; }
+#host-controls { display: flex; flex-direction: column; gap: .7em; }
+.waiting { color: #ffd23f; text-align: center; font-weight: 700; animation: blink 1.6s ease-in-out infinite; margin: .3em 0; }
+#screen-lobby button.leave { color: #c9b8ff; border-color: #ffffff44; }
 #gameover h2 { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; color: #1a0b4a; }
+
+/* kontroller direkt vid kartan */
+#action-pop { position: absolute; z-index: 6; width: 250px; background: #12082ef2; color: #fff; border: 3px solid #ffd23f; border-radius: 14px; padding: .7em .8em; box-shadow: 0 10px 30px #0008; }
+#action-pop .pop-title { font-weight: 800; text-align: center; margin-bottom: .4em; line-height: 1.3; }
+#action-pop .pop-vs { display: flex; align-items: center; justify-content: space-between; gap: .3em; margin: .2em 0 .5em; }
+#action-pop .pop-vs div { flex: 1; text-align: center; font-size: .85em; }
+#action-pop .pop-vs b { display: block; font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; font-size: 2em; line-height: 1; }
+#action-pop .game-btn { width: 100%; margin-top: .3em; font-size: 1.25em; }
+#action-pop .pop-picker { display: flex; align-items: center; justify-content: center; gap: .7em; margin: .3em 0; }
+#action-pop .pop-picker button { width: 40px; height: 40px; border-radius: 50%; padding: 0; font-size: 1.4em; font-weight: 800; }
+#action-pop .pop-n { font-family: 'Luckiest Guy', Impact, sans-serif; font-size: 2.2em; min-width: 1.6em; text-align: center; }
+#action-pop .pop-quick { display: flex; gap: .4em; }
+#action-pop .pop-quick button { flex: 1; padding: .3em; font-size: .85em; }
+#action-pop .pop-cancel { display: block; margin: .4em auto 0; background: none; border: none; color: #c9b8ff; text-decoration: underline; padding: .2em; }
+#map-bar { position: absolute; z-index: 5; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: .6em; background: #12082ee8; color: #fff; padding: .45em .6em; border-radius: 14px; border: 2px solid #ffffff40; box-shadow: 0 6px 20px #0007; white-space: nowrap; }
+#map-bar .bar-txt { font-weight: 700; padding: 0 .3em; }
+#map-bar .game-btn { font-size: 1.05em; padding: .5em .9em .4em; box-shadow: 0 4px 0 #1a0b4a; }
+#map-bar .bar-pick { display: flex; align-items: center; gap: .4em; }
+#map-bar .bar-pick button { width: 34px; height: 34px; border-radius: 50%; padding: 0; font-weight: 800; }
+#map-bar .bar-n { font-family: 'Luckiest Guy', Impact, sans-serif; font-size: 1.6em; min-width: 1.4em; text-align: center; }
+@media (max-width: 800px) { #action-pop { width: 220px; } #map-bar { bottom: 8px; font-size: .9em; } }

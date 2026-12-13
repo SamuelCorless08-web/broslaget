@@ -14,6 +14,7 @@ let placeAmount = 1;
 let attackDice = 3;
 let chosenCards = new Set();
 let autoOcc = null;
+let popAnchor = null;   // området som rutan vid kartan pekar på
 
 const urlCode = new URLSearchParams(location.search).get('rum');
 const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
@@ -199,12 +200,13 @@ let K = 1;
 function scaleAttr(e, attr, base) { scaled.push([e, attr, base]); e.setAttribute(attr, base * K); return e; }
 function applyScale() {
   const k = Math.min(1.1, (view.w / full.w) ** 0.8);
-  const fo = Math.min(.6, .22 + .38 * Math.sqrt(view.w / full.w)); // områdena blir mer genomskinliga ju närmare man kommer
+  const fo = Math.min(.72, .25 + .47 * Math.sqrt(view.w / full.w)); // områdena blir mer genomskinliga ju närmare man kommer
   const foS = String($('#map-wrap').classList.contains('has-tiles') ? Math.round(fo * 50) / 50 : .7);
   if (layers.terr.getAttribute('fill-opacity') !== foS) layers.terr.setAttribute('fill-opacity', foS);
   if (Math.abs(k - K) < .002) return;
   K = k;
   for (const [e, attr, base] of scaled) e.setAttribute(attr, base * K);
+  for (const p of layers.patterns) p.setAttribute('patternTransform', `rotate(45) scale(${K})`);
   for (const t of MAP.territories) {
     const tr = `translate(${t.x} ${t.y}) scale(${K}) translate(${-t.x} ${-t.y})`;
     t.badge.setAttribute('transform', tr); t.label.setAttribute('transform', tr);
@@ -228,6 +230,7 @@ function applyView() {
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
   drawTiles();
   if (layers.terr) applyScale();
+  placePop();
 }
 window.addEventListener('resize', () => drawTiles());
 
@@ -237,6 +240,7 @@ function buildMap() {
   el('path', { d: MAP.land, fill: '#e9e4d6', stroke: '#c9c1aa', 'stroke-width': .6, 'fill-rule': 'evenodd', class: 'fallback' }, svg);
   const defs = el('defs', {}, svg);
   layers.terr = el('g', {}, svg);
+  layers.tint = el('g', { 'pointer-events': 'none' }, svg);
   layers.cont = el('g', { 'pointer-events': 'none' }, svg);
   layers.links = el('g', { 'pointer-events': 'none' }, svg);
   layers.arrow = el('g', { 'pointer-events': 'none' }, svg);
@@ -247,11 +251,19 @@ function buildMap() {
   }
   // kontinentens kant ritas bara på insidan av den egna kontinenten (klipps), så två grannar
   // aldrig täcker varandra: man ser en mörk gränslinje med varje kontinents färg på sin egen sida
+  // hela kontinenten får ljusa ränder i sin färg, så man ser kontinenten men ändå ägarens färg mellan ränderna
+  layers.patterns = [];
+  for (const [c, d] of Object.entries(MAP.continentOutlines)) {
+    const pat = el('pattern', { id: `pat-${c}`, patternUnits: 'userSpaceOnUse', width: 9, height: 9, patternTransform: 'rotate(45)' }, defs);
+    el('rect', { x: 0, y: 0, width: 2.2, height: 9, fill: mix(CONTINENT[c].color, .3), 'fill-opacity': .7 }, pat);
+    layers.patterns.push(pat);
+    el('path', { d, fill: `url(#pat-${c})`, 'fill-rule': 'evenodd' }, layers.tint);
+  }
   for (const [c, d] of Object.entries(MAP.continentOutlines)) {
     const clip = el('clipPath', { id: `clip-${c}` }, defs);
     el('path', { d, 'clip-rule': 'evenodd' }, clip);
     const g = el('g', { 'clip-path': `url(#clip-${c})` }, layers.cont);
-    scaleAttr(el('path', { d, fill: 'none', stroke: CONTINENT[c].color, 'stroke-linejoin': 'round' }, g), 'stroke-width', 9);
+    scaleAttr(el('path', { d, fill: 'none', stroke: CONTINENT[c].color, 'stroke-linejoin': 'round' }, g), 'stroke-width', 12);
     scaleAttr(el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-linejoin': 'round', 'stroke-opacity': .85 }, g), 'stroke-width', 2.4);
   }
   for (const l of MAP.links) {
@@ -422,6 +434,8 @@ function render() {
   tb.classList.toggle('mine', myTurn());
   renderPanel(g);
   renderBattle(g);
+  renderBar(g);
+  renderPop(g);
   renderCards(g);
   // spelare
   $('#players').innerHTML = '<tr class="muted"><td></td><td></td><td class="num" title="Områden">🗺️</td><td class="num" title="Trupper">⚔️</td><td class="num" title="Trupper nästa tur">➕</td><td class="num" title="Kort">🃏</td></tr>' +
@@ -593,6 +607,7 @@ socket.on('state', s => {
   const wasTurn = myTurn();
   const prev = state?.game;
   state = s;
+  if (prev && s.game && s.game.lastBattle && JSON.stringify(s.game.lastBattle) !== JSON.stringify(prev.lastBattle) && !s.game.lastBattle.conquered) kaboom(false);
   if (prev && s.game) detectConquests(prev, s.game);
   if (myTurn() && !wasTurn) placeAmount = 1;
   render();
@@ -678,7 +693,7 @@ function detectConquests(prev, g) {
   if (prev.players.length !== g.players.length || prev.phase === 'over') return;
   const taken = MAP.territories.filter(t => prev.owner[t.id] !== g.owner[t.id]);
   if (!taken.length || taken.length > 10) return;
-  conquerSound();
+  kaboom(true); conquerSound();
   for (const t of taken) { t.el.classList.remove('conquered'); void t.el.getBBox(); t.el.classList.add('conquered'); }
   const b = g.lastBattle;
   if (b && b.conquered && g.owner[b.to] === g.owner[b.from]) {
@@ -696,16 +711,108 @@ function conquerSound() {
   const ac = audio(); if (!ac) return;
   try {
     const now = ac.currentTime;
-    // kort "trumslag" (brus) + två snabba toner uppåt
-    const len = Math.floor(ac.sampleRate * .12), buf = ac.createBuffer(1, len, ac.sampleRate), data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
-    const noise = ac.createBufferSource(), ng = ac.createGain(); noise.buffer = buf; ng.gain.value = .25;
-    noise.connect(ng).connect(ac.destination); noise.start(now);
-    for (const [f, t0, dur] of [[523, .05, .12], [784, .15, .28]]) {
+    // fanfar efter smällen
+    for (const [f, t0, dur] of [[523, .35, .14], [659, .47, .14], [784, .59, .35]]) {
       const o = ac.createOscillator(), v = ac.createGain();
       o.type = 'triangle'; o.frequency.value = f;
       v.gain.setValueAtTime(.0001, now + t0); v.gain.exponentialRampToValueAtTime(.2, now + t0 + .02); v.gain.exponentialRampToValueAtTime(.001, now + t0 + dur);
       o.connect(v).connect(ac.destination); o.start(now + t0); o.stop(now + t0 + dur + .02);
     }
+  } catch {}
+}
+
+// ---------- kontroller direkt vid kartan (så man slipper åka upp till sidopanelen) ----------
+let popVal = 1, popKey = '';
+function popPicker(min, max, key) {
+  if (key !== popKey) { popKey = key; popVal = max; }
+  popVal = Math.max(min, Math.min(max, popVal));
+  return `<div class="pop-picker"><button data-pp="-1" ${popVal <= min ? 'disabled' : ''}>−</button><span class="pop-n">${popVal}</span><button data-pp="1" ${popVal >= max ? 'disabled' : ''}>+</button></div>
+    <div class="pop-quick"><button data-pq="${min}">Minst (${min})</button><button data-pq="${max}">Alla (${max})</button></div>`;
+}
+function bindPopPicker(P) {
+  for (const b of P.querySelectorAll('[data-pp]')) b.onclick = () => { popVal += Number(b.dataset.pp); render(); };
+  for (const b of P.querySelectorAll('[data-pq]')) b.onclick = () => { popVal = Number(b.dataset.pq); render(); };
+}
+
+function renderPop(g) {
+  const P = $('#action-pop');
+  popAnchor = null;
+  if (myTurn() && g.phase === 'attack' && sel.from && sel.to) {
+    const enemy = g.players[g.owner[sel.to]], me = g.players[g.myIndex];
+    P.innerHTML = `<div class="pop-title">Anfall ${esc(TERRITORY[sel.to].name)}?</div>
+      <div class="pop-vs"><div><b style="color:${me.color}">${g.armies[sel.from]}</b>${esc(TERRITORY[sel.from].name)}</div><div style="flex:none">⚔️</div><div><b style="color:${enemy.color}">${g.armies[sel.to]}</b>${esc(TERRITORY[sel.to].name)}</div></div>
+      <button id="p-blitz" class="game-btn primary">⚡ Blitz!</button>
+      <button id="p-cancel" class="pop-cancel">Avbryt</button>`;
+    $('#p-blitz').onclick = () => doAttack(true);
+    $('#p-cancel').onclick = () => { sel = { from: null, to: null }; render(); };
+    popAnchor = sel.to;
+  } else if (myTurn() && g.phase === 'occupy' && g.occupy && g.occupy.min < g.occupy.max) {
+    const { to, min, max } = g.occupy;
+    P.innerHTML = `<div class="pop-title">🎉 Du tog ${esc(TERRITORY[to].name)}!<br><span style="font-weight:500">Hur många flyttar in?</span></div>
+      ${popPicker(min, max, `occ:${g.round}:${to}`)}
+      <button id="p-occ" class="game-btn primary">Flytta in</button>`;
+    bindPopPicker(P);
+    $('#p-occ').onclick = () => send('occupy', { n: popVal });
+    popAnchor = to;
+  } else if (myTurn() && g.phase === 'fortify' && sel.from && sel.to) {
+    const max = g.armies[sel.from] - 1;
+    P.innerHTML = `<div class="pop-title">${esc(TERRITORY[sel.from].name)} ➜ ${esc(TERRITORY[sel.to].name)}<br><span style="font-weight:500">Hur många ska flytta?</span></div>
+      ${popPicker(1, max, `fort:${sel.from}:${sel.to}`)}
+      <button id="p-fort" class="game-btn primary">Flytta</button>
+      <button id="p-cancel" class="pop-cancel">Avbryt</button>`;
+    bindPopPicker(P);
+    $('#p-fort').onclick = () => { send('fortify', { from: sel.from, to: sel.to, n: popVal }); sel = { from: null, to: null }; };
+    $('#p-cancel').onclick = () => { sel = { from: null, to: null }; render(); };
+    popAnchor = sel.to;
+  }
+  P.classList.toggle('hidden', !popAnchor);
+  placePop();
+}
+function placePop() {
+  const P = $('#action-pop');
+  if (!popAnchor || P.classList.contains('hidden')) return;
+  const t = TERRITORY[popAnchor], { cw, ch, s, ox, oy } = screenOf();
+  const x = ox + t.x * s, y = oy + t.y * s, w = P.offsetWidth, h = P.offsetHeight;
+  let left = x + 34; if (left + w > cw - 8) left = x - 34 - w;
+  left = Math.max(8, Math.min(cw - w - 8, left));
+  const top = Math.max(8, Math.min(ch - h - 8, y - h / 2));
+  P.style.left = left + 'px'; P.style.top = top + 'px';
+}
+function renderBar(g) {
+  const B = $('#map-bar');
+  let h = '';
+  if (myTurn() && g.phase === 'reinforce') {
+    h = `<span class="bar-txt">Placera</span><div class="bar-pick"><button data-bd="-1" ${placeAmount <= 1 ? 'disabled' : ''}>−</button><span class="bar-n">${placeAmount}</span><button data-bd="1" ${placeAmount >= g.reinforcements ? 'disabled' : ''}>+</button></div>
+      <button data-ball class="game-btn small">Alla (${g.reinforcements})</button><span class="bar-txt">Klicka på ditt område</span>`;
+  } else if (myTurn() && g.phase === 'attack') {
+    h = `<span class="bar-txt">${sel.from ? 'Klicka på fienden du vill anfalla' : 'Klicka på ditt område att anfalla från'}</span><button id="bar-endatk" class="game-btn small">Klar med anfall ➜</button>`;
+  } else if (myTurn() && g.phase === 'fortify') {
+    h = `<span class="bar-txt">${sel.from ? 'Klicka dit trupperna ska' : 'Flytta trupper en gång'}</span><button id="bar-end" class="game-btn small">Avsluta turen</button>`;
+  }
+  B.innerHTML = h; B.classList.toggle('hidden', !h);
+  for (const b of B.querySelectorAll('[data-bd]')) b.onclick = () => { placeAmount += Number(b.dataset.bd); render(); };
+  const all = B.querySelector('[data-ball]'); if (all) all.onclick = () => { placeAmount = g.reinforcements; render(); };
+  if ($('#bar-endatk')) $('#bar-endatk').onclick = () => { sel = { from: null, to: null }; send('endAttack'); };
+  if ($('#bar-end')) $('#bar-end').onclick = () => { sel = { from: null, to: null }; send('endTurn'); };
+}
+
+// ---------- KABOOM ----------
+function kaboom(big) {
+  const ac = audio(); if (!ac) return;
+  try {
+    const now = ac.currentTime, dur = big ? 1.4 : 0.9;
+    const out = ac.createGain(); out.gain.value = big ? .9 : .7; out.connect(ac.destination);
+    // explosionsbrus som mörknar
+    const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+    const n = ac.createBufferSource(); n.buffer = buf;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2400, now); lp.frequency.exponentialRampToValueAtTime(120, now + dur);
+    const ng = ac.createGain(); ng.gain.setValueAtTime(.9, now); ng.gain.exponentialRampToValueAtTime(.001, now + dur);
+    n.connect(lp).connect(ng).connect(out); n.start(now);
+    // djup smäll
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(140, now); o.frequency.exponentialRampToValueAtTime(32, now + .5);
+    og.gain.setValueAtTime(1, now); og.gain.exponentialRampToValueAtTime(.001, now + .7);
+    o.connect(og).connect(out); o.start(now); o.stop(now + .75);
   } catch {}
 }
