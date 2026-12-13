@@ -33,17 +33,17 @@ summary { cursor: pointer; font-weight: 600; }
 #screen-game { display: flex; height: 100vh; }
 #map-wrap { flex: 1; position: relative; background: #a9cfe4; overflow: hidden; touch-action: none; }
 #map-wrap.has-tiles { background: #e6e2da; }
-#tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; filter: saturate(.6) brightness(1.04); }
+#tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; transform-origin: 0 0; will-change: transform; }
 #tiles img.tile { position: absolute; max-width: none; user-select: none; opacity: 0; transition: opacity .25s; }
 #tiles img.tile.ok { opacity: 1; }
-#map { position: relative; z-index: 1; }
+#map { position: relative; z-index: 1; transform-origin: 0 0; will-change: transform; }
 .menu-panel input::placeholder { font-family: system-ui, sans-serif; font-weight: 500; }
 #map-wrap.has-tiles .fallback { display: none; }
 #attrib { position: absolute; right: 0; bottom: 0; font-size: 10px; background: #ffffffcc; color: #333; padding: 1px 5px; border-top-left-radius: 4px; z-index: 2; }
 #attrib a { color: #1b6fd8; text-decoration: none; }
 #map { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
 #map.dragging { cursor: grabbing; }
-.terr { stroke: #fff; stroke-width: 1.3; vector-effect: non-scaling-stroke; stroke-linejoin: round; cursor: pointer; transition: fill .3s; }
+.terr { stroke: #fff; stroke-width: 1.3; vector-effect: non-scaling-stroke; stroke-linejoin: round; cursor: pointer; }
 .terr:hover { filter: brightness(1.08); }
 .terr.src { stroke: #ffd400; stroke-width: 3.5; }
 .terr.target { stroke: #ffd400; stroke-width: 2.4; stroke-dasharray: 5 3; animation: march 1s linear infinite; }

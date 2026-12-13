@@ -146,9 +146,9 @@ const tileCache = new Map();
 let tileZ = null;
 // OpenStreetMaps egna kartrutor: gratis utan nyckel, kräver att man skriver ut källan (se #attrib)
 const tileUrl = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-function screenOf() {
-  const cw = svg.clientWidth, ch = svg.clientHeight, s = Math.min(cw / view.w, ch / view.h);
-  return { cw, ch, s, ox: cw / 2 - (view.x + view.w / 2) * s, oy: ch / 2 - (view.y + view.h / 2) * s };
+function screenOf(v = view) {
+  const cw = svg.clientWidth, ch = svg.clientHeight, s = Math.min(cw / v.w, ch / v.h);
+  return { cw, ch, s, ox: cw / 2 - (v.x + v.w / 2) * s, oy: ch / 2 - (v.y + v.h / 2) * s };
 }
 function drawTiles() {
   const { cw, ch, s, ox, oy } = screenOf();
@@ -200,7 +200,8 @@ function scaleAttr(e, attr, base) { scaled.push([e, attr, base]); e.setAttribute
 function applyScale() {
   const k = Math.min(1.1, (view.w / full.w) ** 0.8);
   const fo = Math.min(.6, .22 + .38 * Math.sqrt(view.w / full.w)); // områdena blir mer genomskinliga ju närmare man kommer
-  layers.terr.setAttribute('fill-opacity', $('#map-wrap').classList.contains('has-tiles') ? fo : .7);
+  const foS = String($('#map-wrap').classList.contains('has-tiles') ? Math.round(fo * 50) / 50 : .7);
+  if (layers.terr.getAttribute('fill-opacity') !== foS) layers.terr.setAttribute('fill-opacity', foS);
   if (Math.abs(k - K) < .002) return;
   K = k;
   for (const [e, attr, base] of scaled) e.setAttribute(attr, base * K);
@@ -210,7 +211,20 @@ function applyScale() {
   }
   if (state?.game) drawArrow(state.game, lastShown);
 }
+// Under själva dragningen/zoomningen flyttas bara den färdiga bilden (snabbt, grafikkortet gör jobbet).
+// Kartan ritas om på riktigt först när man släpper, annars blir det hackigt på äldre datorer.
+let drawnView = null;
+function previewView() {
+  if (!drawnView) return applyView();
+  const a = screenOf(drawnView), b = screenOf(view), f = b.s / a.s;
+  const t = `translate(${b.ox - f * a.ox}px, ${b.oy - f * a.oy}px) scale(${f})`;
+  svg.style.transform = t; tilesEl.style.transform = t;
+  clearTimeout(previewView.t); previewView.t = setTimeout(applyView, 160);
+}
 function applyView() {
+  clearTimeout(previewView.t);
+  svg.style.transform = ''; tilesEl.style.transform = '';
+  drawnView = { ...view };
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
   drawTiles();
   if (layers.terr) applyScale();
@@ -287,7 +301,7 @@ svg.addEventListener('pointermove', e => {
   if (pinch && touches.size >= 2) {
     const m = mid(); view = { ...pinch.v };
     zoomAt(pinch.d / m.d, pinch.p.x, pinch.p.y, true);
-    const { s } = screenOf(); view.x -= (m.x - pinch.x) / s; view.y -= (m.y - pinch.y) / s; applyView();
+    const { s } = screenOf(); view.x -= (m.x - pinch.x) / s; view.y -= (m.y - pinch.y) / s; previewView();
     return;
   }
   showTooltip(e);
@@ -296,14 +310,15 @@ svg.addEventListener('pointermove', e => {
   if (Math.hypot(dx, dy) > 6) { drag.moved = true; svg.classList.add('dragging'); }
   if (!drag.moved) return;
   const k = view.w / svg.clientWidth > view.h / svg.clientHeight ? view.w / svg.clientWidth : view.h / svg.clientHeight;
-  view.x = drag.v.x - dx * k; view.y = drag.v.y - dy * k; applyView();
+  view.x = drag.v.x - dx * k; view.y = drag.v.y - dy * k; previewView();
 });
 svg.addEventListener('pointerleave', () => $('#tooltip').classList.add('hidden'));
 function endPointer(e) {
   touches.delete(e.pointerId);
   svg.classList.remove('dragging');
-  if (pinch) { if (touches.size === 0) pinch = null; drag = null; return; }
+  if (pinch) { if (touches.size === 0) { pinch = null; applyView(); } drag = null; return; }
   const wasDrag = drag?.moved; const had = !!drag; drag = null;
+  if (wasDrag) applyView();
   if (wasDrag || !had || e.type === 'pointercancel') return;
   const target = document.elementFromPoint(e.clientX, e.clientY);
   const id = target?.closest?.('[data-id]')?.dataset.id;
@@ -316,8 +331,11 @@ function zoomAt(f, cx, cy, noApply) {
   view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.w = nw; view.h = view.h * r;
   if (!noApply) applyView();
 }
-function svgPoint(e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
-svg.addEventListener('wheel', e => { e.preventDefault(); const p = svgPoint(e); zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.x, p.y); }, { passive: false });
+function svgPoint(e) {
+  const r = $('#map-wrap').getBoundingClientRect(), { s, ox, oy } = screenOf();
+  return { x: (e.clientX - r.left - ox) / s, y: (e.clientY - r.top - oy) / s };
+}
+svg.addEventListener('wheel', e => { e.preventDefault(); const p = svgPoint(e); zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, p.x, p.y, true); previewView(); }, { passive: false });
 $('#z-in').onclick = () => zoomAt(1 / 1.5, view.x + view.w / 2, view.y + view.h / 2);
 $('#z-out').onclick = () => zoomAt(1.5, view.x + view.w / 2, view.y + view.h / 2);
 $('#z-reset').onclick = () => { view = { ...full }; applyView(); };
