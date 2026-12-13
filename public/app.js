@@ -166,15 +166,23 @@ function applyScale() {
 // Under själva dragningen/zoomningen flyttas bara den färdiga bilden (snabbt, grafikkortet gör jobbet).
 // Kartan ritas om på riktigt först när man släpper, annars blir det hackigt på äldre datorer.
 let drawnView = null;
+let previewFrame = 0;
 function previewView() {
   if (!drawnView) return applyView();
-  const a = screenOf(drawnView), b = screenOf(view), f = b.s / a.s;
-  const t = `translate(${b.ox - f * a.ox}px, ${b.oy - f * a.oy}px) scale(${f})`;
-  svg.style.transform = t;
-  clearTimeout(previewView.t); previewView.t = setTimeout(applyView, 160);
+  svg.classList.add('moving'); // pausa animationer medan kartan flyttas
+  if (!previewFrame) previewFrame = requestAnimationFrame(() => {
+    previewFrame = 0;
+    const a = screenOf(drawnView), b = screenOf(view), f = b.s / a.s;
+    svg.style.transform = `translate3d(${b.ox - f * a.ox}px, ${b.oy - f * a.oy}px, 0) scale(${f})`;
+  });
+  // med fingret/musen nere ritas kartan om först när man släpper; vid scrollhjul när man har slutat scrolla
+  clearTimeout(previewView.t);
+  if (!drag && !pinch) previewView.t = setTimeout(applyView, 220);
 }
 function applyView() {
   clearTimeout(previewView.t);
+  if (previewFrame) { cancelAnimationFrame(previewFrame); previewFrame = 0; }
+  svg.classList.remove('moving');
   svg.style.transform = '';
   drawnView = { ...view };
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
@@ -185,10 +193,9 @@ window.addEventListener('resize', () => placePop());
 
 const layers = {};
 function buildMap() {
-  el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, fill: '#a9cfe4', class: 'fallback' }, svg);
   el('path', { d: MAP.land, fill: '#e9e4d6', stroke: '#c9c1aa', 'stroke-width': .6, 'fill-rule': 'evenodd', class: 'fallback' }, svg);
   const defs = el('defs', {}, svg);
-  layers.terr = el('g', { 'fill-opacity': .62 }, svg);
+  layers.terr = scaleAttr(el('g', { 'fill-opacity': .62 }, svg), 'stroke-width', 1.3);
   layers.streets = el('g', { 'pointer-events': 'none', 'clip-path': 'url(#clip-land)' }, svg);
   layers.tint = el('g', { 'pointer-events': 'none' }, svg);
   layers.cont = el('g', { 'pointer-events': 'none' }, svg);
@@ -205,8 +212,8 @@ function buildMap() {
   const landClip = el('clipPath', { id: 'clip-land' }, defs);
   for (const d of Object.values(MAP.continentOutlines)) el('path', { d }, landClip);
   for (const st of Object.values(STREETS)) {
-    el('path', { d: st.d, fill: 'none', stroke: '#1d2a33', 'stroke-opacity': .2, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }, layers.streets);
-    el('path', { d: st.d, fill: 'none', stroke: '#fff', 'stroke-opacity': .85, 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }, layers.streets);
+    scaleAttr(el('path', { d: st.d, fill: 'none', stroke: '#1d2a33', 'stroke-opacity': .2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, layers.streets), 'stroke-width', 3.6);
+    scaleAttr(el('path', { d: st.d, fill: 'none', stroke: '#fff', 'stroke-opacity': .85, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, layers.streets), 'stroke-width', 2);
   }
   layers.streetNames = el('g', { 'pointer-events': 'none' });
   svg.insertBefore(layers.streetNames, layers.badges);
@@ -282,10 +289,9 @@ svg.addEventListener('pointermove', e => {
     const { s } = screenOf(); view.x -= (m.x - pinch.x) / s; view.y -= (m.y - pinch.y) / s; previewView();
     return;
   }
-  showTooltip(e);
-  if (!drag) return;
+  if (!drag) return showTooltip(e);
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (Math.hypot(dx, dy) > 6) { drag.moved = true; svg.classList.add('dragging'); }
+  if (!drag.moved && Math.hypot(dx, dy) > 6) { drag.moved = true; svg.classList.add('dragging'); $('#tooltip').classList.add('hidden'); }
   if (!drag.moved) return;
   const k = view.w / svg.clientWidth > view.h / svg.clientHeight ? view.w / svg.clientWidth : view.h / svg.clientHeight;
   view.x = drag.v.x - dx * k; view.y = drag.v.y - dy * k; previewView();
