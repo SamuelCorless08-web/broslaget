@@ -1,5 +1,6 @@
 // Stockholmskriget – webbklienten. Servern bestämmer allt; klienten visar läget och skickar drag.
 import { MAP, TERRITORY, CONTINENT, NEIGHBORS } from '/shared/map.js';
+import { STREETS } from '/shared/streets.js';
 
 const $ = s => document.querySelector(s);
 const socket = io();
@@ -140,69 +141,18 @@ let view = { x: VX - 20, y: VY - 20, w: VW + 40, h: VH + 40 };
 const full = { ...view };
 const MIN_W = 22; // hur långt man kan zooma in (kartenheter i bredd), ungefär ett par kvarter
 
-// kartans koordinater bygger på longitud/latitud (se skiss/verktyg/build.py), så baskartan kan läggas exakt under
-const GEO = (() => { const lon0 = 17.972, lat0 = 59.364, lon1 = 18.168, cs = Math.cos(59.33 * Math.PI / 180); return { lon0, lat0, cs, k: 1000 / ((lon1 - lon0) * cs) }; })();
-const tilesEl = $('#tiles');
-const tileCache = new Map();
-let tileZ = null;
-// OpenStreetMaps egna kartrutor: gratis utan nyckel, kräver att man skriver ut källan (se #attrib)
-const tileUrl = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 function screenOf(v = view) {
   const cw = svg.clientWidth, ch = svg.clientHeight, s = Math.min(cw / v.w, ch / v.h);
   return { cw, ch, s, ox: cw / 2 - (v.x + v.w / 2) * s, oy: ch / 2 - (v.y + v.h / 2) * s };
 }
-function drawTiles() {
-  const { cw, ch, s, ox, oy } = screenOf();
-  if (!cw || !ch) return;
-  const uLon = GEO.cs * GEO.k; // kartenheter per längdgrad
-  const z = Math.max(10, Math.min(19, Math.round(Math.log2(360 * uLon * s / 256))));
-  const n = 2 ** z, R = Math.PI / 180;
-  const tx = lon => (lon + 180) / 360 * n;
-  const ty = lat => (1 - Math.log(Math.tan(lat * R) + 1 / Math.cos(lat * R)) / Math.PI) / 2 * n;
-  const lonOf = x => x / n * 360 - 180;
-  const latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / R;
-  const X = lon => ox + (lon - GEO.lon0) * uLon * s, Y = lat => oy + (GEO.lat0 - lat) * GEO.k * s;
-  const lonAt = px => GEO.lon0 + (px - ox) / s / uLon, latAt = py => GEO.lat0 - (py - oy) / s / GEO.k;
-  const x0 = Math.floor(tx(lonAt(0))), x1 = Math.floor(tx(lonAt(cw))), y0 = Math.floor(ty(latAt(0))), y1 = Math.floor(ty(latAt(ch)));
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 300) return;
-  const place = (img, tz, x, y) => {
-    const m = 2 ** (z - tz), a = x * m, b = y * m; // tile på annan nivå räknas om till nuvarande nivå
-    const l = X(lonOf(a)), r = X(lonOf(a + m)), t = Y(latOf(b)), bt = Y(latOf(b + m));
-    img.style.left = l + 'px'; img.style.top = t + 'px'; img.style.width = (r - l + .6) + 'px'; img.style.height = (bt - t + .6) + 'px';
-  };
-  const keep = new Set(); let allLoaded = true;
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const key = `${z}/${x}/${y}`; keep.add(key);
-    let img = tileCache.get(key);
-    if (!img) {
-      img = new Image(); img.alt = ''; img.className = 'tile'; img.draggable = false; img.dataset.t = `${z},${x},${y}`;
-      img.onload = () => { img.classList.add('ok'); $('#map-wrap').classList.add('has-tiles'); if (tileZ !== null) drawTiles(); };
-      img.src = tileUrl(z, x, y); tileCache.set(key, img);
-    }
-    if (!img.classList.contains('ok')) allLoaded = false;
-    img.style.zIndex = 2; place(img, z, x, y);
-    if (img.parentNode !== tilesEl) tilesEl.appendChild(img);
-  }
-  // gamla rutor från en annan zoomnivå ligger kvar under tills de nya har laddats, så att kartan inte blinkar
-  for (const img of [...tilesEl.children]) {
-    const [tz, x, y] = img.dataset.t.split(',').map(Number), key = `${tz}/${x}/${y}`;
-    if (keep.has(key)) continue;
-    if (tz !== z && !allLoaded && img.classList.contains('ok')) { img.style.zIndex = 1; place(img, tz, x, y); }
-    else img.remove();
-  }
-  if (tileCache.size > 500) for (const [k, img] of tileCache) if (!img.parentNode) tileCache.delete(k);
-  tileZ = z;
-}
-
 // när man zoomar in hålls siffror, namn och linjer ungefär lika stora på skärmen
 const scaled = []; // [element, attribut, grundvärde]
 let K = 1;
 function scaleAttr(e, attr, base) { scaled.push([e, attr, base]); e.setAttribute(attr, base * K); return e; }
 function applyScale() {
   const k = Math.min(1.1, (view.w / full.w) ** 0.8);
-  const fo = Math.min(.72, .25 + .47 * Math.sqrt(view.w / full.w)); // områdena blir mer genomskinliga ju närmare man kommer
-  const foS = String($('#map-wrap').classList.contains('has-tiles') ? Math.round(fo * 50) / 50 : .7);
-  if (layers.terr.getAttribute('fill-opacity') !== foS) layers.terr.setAttribute('fill-opacity', foS);
+  const showNames = view.w < 640; // gatunamnen syns först när man har zoomat in lite
+  if (layers.streetNames.style.display !== (showNames ? '' : 'none')) layers.streetNames.style.display = showNames ? '' : 'none';
   if (Math.abs(k - K) < .002) return;
   K = k;
   for (const [e, attr, base] of scaled) e.setAttribute(attr, base * K);
@@ -220,26 +170,26 @@ function previewView() {
   if (!drawnView) return applyView();
   const a = screenOf(drawnView), b = screenOf(view), f = b.s / a.s;
   const t = `translate(${b.ox - f * a.ox}px, ${b.oy - f * a.oy}px) scale(${f})`;
-  svg.style.transform = t; tilesEl.style.transform = t;
+  svg.style.transform = t;
   clearTimeout(previewView.t); previewView.t = setTimeout(applyView, 160);
 }
 function applyView() {
   clearTimeout(previewView.t);
-  svg.style.transform = ''; tilesEl.style.transform = '';
+  svg.style.transform = '';
   drawnView = { ...view };
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
-  drawTiles();
   if (layers.terr) applyScale();
   placePop();
 }
-window.addEventListener('resize', () => drawTiles());
+window.addEventListener('resize', () => placePop());
 
 const layers = {};
 function buildMap() {
   el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, fill: '#a9cfe4', class: 'fallback' }, svg);
   el('path', { d: MAP.land, fill: '#e9e4d6', stroke: '#c9c1aa', 'stroke-width': .6, 'fill-rule': 'evenodd', class: 'fallback' }, svg);
   const defs = el('defs', {}, svg);
-  layers.terr = el('g', {}, svg);
+  layers.terr = el('g', { 'fill-opacity': .62 }, svg);
+  layers.streets = el('g', { 'pointer-events': 'none', 'clip-path': 'url(#clip-land)' }, svg);
   layers.tint = el('g', { 'pointer-events': 'none' }, svg);
   layers.cont = el('g', { 'pointer-events': 'none' }, svg);
   layers.links = el('g', { 'pointer-events': 'none' }, svg);
@@ -251,6 +201,22 @@ function buildMap() {
   }
   // kontinentens kant ritas bara på insidan av den egna kontinenten (klipps), så två grannar
   // aldrig täcker varandra: man ser en mörk gränslinje med varje kontinents färg på sin egen sida
+  // de viktigaste gatorna som ljusa linjer (bara på land, klipps mot kontinenterna)
+  const landClip = el('clipPath', { id: 'clip-land' }, defs);
+  for (const d of Object.values(MAP.continentOutlines)) el('path', { d }, landClip);
+  for (const st of Object.values(STREETS)) {
+    el('path', { d: st.d, fill: 'none', stroke: '#1d2a33', 'stroke-opacity': .2, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }, layers.streets);
+    el('path', { d: st.d, fill: 'none', stroke: '#fff', 'stroke-opacity': .85, 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }, layers.streets);
+  }
+  layers.streetNames = el('g', { 'pointer-events': 'none' });
+  svg.insertBefore(layers.streetNames, layers.badges);
+  for (const [name, st] of Object.entries(STREETS)) {
+    if (!st.l) continue;
+    const [x, y, ang] = st.l;
+    const g = el('g', { transform: `rotate(${ang} ${x} ${y})` }, layers.streetNames);
+    const t = el('text', { x, y: y - 2.5, class: 'sname' }, g); t.textContent = name;
+    scaleAttr(t, 'font-size', 11);
+  }
   // hela kontinenten får ljusa ränder i sin färg, så man ser kontinenten men ändå ägarens färg mellan ränderna
   layers.patterns = [];
   for (const [c, d] of Object.entries(MAP.continentOutlines)) {

@@ -6,7 +6,7 @@
   <title>Stockholmskriget</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌉</text></svg>">
   <link rel="preload" href="fonts/luckiest-guy-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <!-- Startskärm: "Tryck för att starta" -->
@@ -92,9 +92,8 @@
   <!-- Spelet -->
   <section id="screen-game" class="screen hidden">
     <div id="map-wrap">
-      <div id="tiles"></div>
       <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
-      <div id="attrib">Karta © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare</div>
+      <div id="attrib">Gator © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare</div>
       <div class="zoom">
         <button id="z-in" title="Zooma in">+</button><button id="z-out" title="Zooma ut">−</button><button id="z-reset" title="Hela kartan">⤢</button>
       </div>
@@ -122,6 +121,6 @@
   <div id="toast" class="hidden"></div>
   <div id="turn-announce" class="hidden"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>
