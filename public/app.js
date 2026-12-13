@@ -55,6 +55,36 @@ function myName() {
 $('#btn-create').onclick = () => { const name = myName(); if (name) socket.emit('create', { name }, enterRoom); };
 $('#btn-join').onclick = () => { const name = myName(); if (name) socket.emit('join', { code: urlCode, name }, enterRoom); };
 $('#btn-join-code').onclick = () => { const name = myName(); if (name) socket.emit('join', { code: $('#in-code').value.trim(), name }, enterRoom); };
+// startskärmen: tryck var som helst för att komma till huvudmenyn
+const splash = $('#splash');
+function hideSplash(sound) {
+  if (splash.classList.contains('gone')) return;
+  splash.classList.add('gone');
+  setTimeout(() => splash.classList.add('hidden'), 450);
+  if (sound) startSound();
+}
+splash.addEventListener('click', () => hideSplash(true));
+splash.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') hideSplash(true); });
+document.addEventListener('keydown', e => { if (!splash.classList.contains('gone') && (e.key === 'Enter' || e.key === ' ')) hideSplash(true); });
+$('#btn-rules').onclick = () => $('#rules').classList.remove('hidden');
+$('#btn-rules-close').onclick = () => $('#rules').classList.add('hidden');
+$('#rules').onclick = e => { if (e.target.id === 'rules') $('#rules').classList.add('hidden'); };
+$('#in-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#btn-join-code').click(); });
+$('#in-name').addEventListener('keydown', e => { if (e.key === 'Enter') (urlCode ? $('#btn-join') : $('#btn-create')).click(); });
+function startSound() {
+  const ac = audio(); if (!ac) return;
+  try {
+    if (ac.state === 'suspended') ac.resume();
+    const now = ac.currentTime;
+    for (const [f, t0] of [[392, 0], [523, .09], [659, .18], [784, .27]]) {
+      const o = ac.createOscillator(), v = ac.createGain();
+      o.type = 'square'; o.frequency.value = f;
+      v.gain.setValueAtTime(.0001, now + t0); v.gain.exponentialRampToValueAtTime(.08, now + t0 + .02); v.gain.exponentialRampToValueAtTime(.001, now + t0 + .22);
+      o.connect(v).connect(ac.destination); o.start(now + t0); o.stop(now + t0 + .25);
+    }
+  } catch {}
+}
+
 if (urlCode) { $('#join-box').classList.remove('hidden'); $('#join-code').textContent = urlCode.toUpperCase(); $('#btn-create').textContent = 'Skapa ett eget rum istället'; $('#btn-create').classList.remove('primary'); }
 
 socket.on('connect', () => {
@@ -62,7 +92,7 @@ socket.on('connect', () => {
   const s = JSON.parse(localStorage.getItem(STORE) || 'null');
   const code = urlCode || s?.code;
   if (s?.token && code && s.code === code.toUpperCase()) {
-    socket.emit('join', { code, token: s.token, name: s.name }, res => { if (!res.ok) { show('screen-start'); } });
+    socket.emit('join', { code, token: s.token, name: s.name }, res => { if (!res.ok) { show('screen-start'); } else hideSplash(false); });
   } else show('screen-start');
 });
 socket.on('kicked', () => { localStorage.removeItem(STORE); state = null; show('screen-start'); toast('Du togs bort från rummet.'); });
@@ -107,13 +137,91 @@ const svg = $('#map');
 const [VX, VY, VW, VH] = MAP.viewBox;
 let view = { x: VX - 20, y: VY - 20, w: VW + 40, h: VH + 40 };
 const full = { ...view };
-function applyView() { svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); }
-applyView();
+const MIN_W = 22; // hur långt man kan zooma in (kartenheter i bredd), ungefär ett par kvarter
+
+// kartans koordinater bygger på longitud/latitud (se skiss/verktyg/build.py), så baskartan kan läggas exakt under
+const GEO = (() => { const lon0 = 17.972, lat0 = 59.364, lon1 = 18.168, cs = Math.cos(59.33 * Math.PI / 180); return { lon0, lat0, cs, k: 1000 / ((lon1 - lon0) * cs) }; })();
+const tilesEl = $('#tiles');
+const tileCache = new Map();
+let tileZ = null;
+const retina = (window.devicePixelRatio || 1) > 1.2;
+const tileUrl = (z, x, y) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${retina ? '@2x' : ''}.png`;
+function screenOf() {
+  const cw = svg.clientWidth, ch = svg.clientHeight, s = Math.min(cw / view.w, ch / view.h);
+  return { cw, ch, s, ox: cw / 2 - (view.x + view.w / 2) * s, oy: ch / 2 - (view.y + view.h / 2) * s };
+}
+function drawTiles() {
+  const { cw, ch, s, ox, oy } = screenOf();
+  if (!cw || !ch) return;
+  const uLon = GEO.cs * GEO.k; // kartenheter per längdgrad
+  const z = Math.max(10, Math.min(19, Math.round(Math.log2(360 * uLon * s / 256))));
+  const n = 2 ** z, R = Math.PI / 180;
+  const tx = lon => (lon + 180) / 360 * n;
+  const ty = lat => (1 - Math.log(Math.tan(lat * R) + 1 / Math.cos(lat * R)) / Math.PI) / 2 * n;
+  const lonOf = x => x / n * 360 - 180;
+  const latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / R;
+  const X = lon => ox + (lon - GEO.lon0) * uLon * s, Y = lat => oy + (GEO.lat0 - lat) * GEO.k * s;
+  const lonAt = px => GEO.lon0 + (px - ox) / s / uLon, latAt = py => GEO.lat0 - (py - oy) / s / GEO.k;
+  const x0 = Math.floor(tx(lonAt(0))), x1 = Math.floor(tx(lonAt(cw))), y0 = Math.floor(ty(latAt(0))), y1 = Math.floor(ty(latAt(ch)));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 300) return;
+  const place = (img, tz, x, y) => {
+    const m = 2 ** (z - tz), a = x * m, b = y * m; // tile på annan nivå räknas om till nuvarande nivå
+    const l = X(lonOf(a)), r = X(lonOf(a + m)), t = Y(latOf(b)), bt = Y(latOf(b + m));
+    img.style.left = l + 'px'; img.style.top = t + 'px'; img.style.width = (r - l + .6) + 'px'; img.style.height = (bt - t + .6) + 'px';
+  };
+  const keep = new Set(); let allLoaded = true;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const key = `${z}/${x}/${y}`; keep.add(key);
+    let img = tileCache.get(key);
+    if (!img) {
+      img = new Image(); img.alt = ''; img.className = 'tile'; img.draggable = false; img.dataset.t = `${z},${x},${y}`;
+      img.onload = () => { img.classList.add('ok'); $('#map-wrap').classList.add('has-tiles'); if (tileZ !== null) drawTiles(); };
+      img.src = tileUrl(z, x, y); tileCache.set(key, img);
+    }
+    if (!img.classList.contains('ok')) allLoaded = false;
+    img.style.zIndex = 2; place(img, z, x, y);
+    if (img.parentNode !== tilesEl) tilesEl.appendChild(img);
+  }
+  // gamla rutor från en annan zoomnivå ligger kvar under tills de nya har laddats, så att kartan inte blinkar
+  for (const img of [...tilesEl.children]) {
+    const [tz, x, y] = img.dataset.t.split(',').map(Number), key = `${tz}/${x}/${y}`;
+    if (keep.has(key)) continue;
+    if (tz !== z && !allLoaded && img.classList.contains('ok')) { img.style.zIndex = 1; place(img, tz, x, y); }
+    else img.remove();
+  }
+  if (tileCache.size > 500) for (const [k, img] of tileCache) if (!img.parentNode) tileCache.delete(k);
+  tileZ = z;
+}
+
+// när man zoomar in hålls siffror, namn och linjer ungefär lika stora på skärmen
+const scaled = []; // [element, attribut, grundvärde]
+let K = 1;
+function scaleAttr(e, attr, base) { scaled.push([e, attr, base]); e.setAttribute(attr, base * K); return e; }
+function applyScale() {
+  const k = Math.min(1.1, (view.w / full.w) ** 0.8);
+  const fo = Math.min(.6, .22 + .38 * Math.sqrt(view.w / full.w)); // områdena blir mer genomskinliga ju närmare man kommer
+  layers.terr.setAttribute('fill-opacity', $('#map-wrap').classList.contains('has-tiles') ? fo : .7);
+  if (Math.abs(k - K) < .002) return;
+  K = k;
+  for (const [e, attr, base] of scaled) e.setAttribute(attr, base * K);
+  for (const t of MAP.territories) {
+    const tr = `translate(${t.x} ${t.y}) scale(${K}) translate(${-t.x} ${-t.y})`;
+    t.badge.setAttribute('transform', tr); t.label.setAttribute('transform', tr);
+  }
+  if (state?.game) drawArrow(state.game, lastShown);
+}
+function applyView() {
+  svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  drawTiles();
+  if (layers.terr) applyScale();
+}
+window.addEventListener('resize', () => drawTiles());
 
 const layers = {};
 function buildMap() {
-  el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, fill: '#a9cfe4' }, svg);
-  el('path', { d: MAP.land, fill: '#e9e4d6', stroke: '#c9c1aa', 'stroke-width': .6, 'fill-rule': 'evenodd' }, svg);
+  el('rect', { x: -2000, y: -2000, width: 5000, height: 5000, fill: '#a9cfe4', class: 'fallback' }, svg);
+  el('path', { d: MAP.land, fill: '#e9e4d6', stroke: '#c9c1aa', 'stroke-width': .6, 'fill-rule': 'evenodd', class: 'fallback' }, svg);
+  const defs = el('defs', {}, svg);
   layers.terr = el('g', {}, svg);
   layers.cont = el('g', { 'pointer-events': 'none' }, svg);
   layers.links = el('g', { 'pointer-events': 'none' }, svg);
@@ -123,22 +231,29 @@ function buildMap() {
     const p = el('path', { d: t.d, class: 'terr', 'fill-rule': 'evenodd', 'data-id': t.id }, layers.terr);
     t.el = p;
   }
+  // kontinentens kant ritas bara på insidan av den egna kontinenten (klipps), så två grannar
+  // aldrig täcker varandra: man ser en mörk gränslinje med varje kontinents färg på sin egen sida
   for (const [c, d] of Object.entries(MAP.continentOutlines)) {
-    el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-width': 7.5, 'stroke-linejoin': 'round' }, layers.cont);
-    el('path', { d, fill: 'none', stroke: CONTINENT[c].color, 'stroke-width': 4, 'stroke-linejoin': 'round' }, layers.cont);
+    const clip = el('clipPath', { id: `clip-${c}` }, defs);
+    el('path', { d, 'clip-rule': 'evenodd' }, clip);
+    const g = el('g', { 'clip-path': `url(#clip-${c})` }, layers.cont);
+    scaleAttr(el('path', { d, fill: 'none', stroke: CONTINENT[c].color, 'stroke-linejoin': 'round' }, g), 'stroke-width', 9);
+    scaleAttr(el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-linejoin': 'round', 'stroke-opacity': .85 }, g), 'stroke-width', 2.4);
   }
   for (const l of MAP.links) {
     if (l.type === 'bridge') {
       const [[x1, y1], [x2, y2]] = l.p; const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, e = 5;
       const a = { x1: x1 - dx / L * e, y1: y1 - dy / L * e, x2: x2 + dx / L * e, y2: y2 + dy / L * e };
-      el('line', { ...a, stroke: '#4a3b2e', 'stroke-width': 5 }, layers.links);
-      el('line', { ...a, stroke: '#e8dcc0', 'stroke-width': 1.8 }, layers.links);
+      scaleAttr(el('line', { ...a, stroke: '#4a3b2e' }, layers.links), 'stroke-width', 5);
+      scaleAttr(el('line', { ...a, stroke: '#e8dcc0' }, layers.links), 'stroke-width', 1.8);
     } else if (l.type === 'ferry') {
       const [[x1, y1], [x2, y2]] = l.p; const mx = (x1 + x2) / 2 + (y2 - y1) * .15, my = (y1 + y2) / 2 - (x2 - x1) * .15;
-      el('path', { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, fill: 'none', stroke: '#fff', 'stroke-width': 2, 'stroke-dasharray': '6 5' }, layers.links);
+      const d = `M${x1},${y1} Q${mx},${my} ${x2},${y2}`;
+      scaleAttr(el('path', { d, fill: 'none', stroke: '#1d5f8a', 'stroke-opacity': .5 }, layers.links), 'stroke-width', 4);
+      scaleAttr(el('path', { d, fill: 'none', stroke: '#fff', 'stroke-dasharray': '6 5' }, layers.links), 'stroke-width', 2);
     } else if (l.type === 'train') {
       const a = TERRITORY[l.a], b = TERRITORY[l.b];
-      const rail = d => { el('path', { d, fill: 'none', stroke: '#2b2b2b', 'stroke-width': 5 }, layers.links); el('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': 2.2, 'stroke-dasharray': '5 4' }, layers.links); };
+      const rail = d => { scaleAttr(el('path', { d, fill: 'none', stroke: '#2b2b2b' }, layers.links), 'stroke-width', 5); scaleAttr(el('path', { d, fill: 'none', stroke: '#fff', 'stroke-dasharray': '5 4' }, layers.links), 'stroke-width', 2.2); };
       rail(`M${a.x - 12},${a.y} C${a.x - 80},${a.y - 10} 60,${a.y - 60} -20,${a.y - 70}`);
       rail(`M${b.x + 12},${b.y} C${b.x + 80},${b.y + 10} 940,${b.y - 40} 1020,${b.y - 50}`);
       const tag = (x, y, anchor, txt) => { const t = el('text', { x, y, class: 'tname', style: `text-anchor:${anchor};font-size:10px` }, layers.links); t.textContent = txt; };
@@ -150,15 +265,31 @@ function buildMap() {
     t.circle = el('circle', { cx: t.x, cy: t.y, r: 10 }, g);
     t.num = el('text', { x: t.x, y: t.y + 3.7 }, g);
     const n = el('text', { x: t.x, y: t.y + 20, class: 'tname' }, layers.badges); n.textContent = t.name;
-    t.badge = g;
+    t.badge = g; t.label = n;
   }
 }
 buildMap();
+applyView();
 
-// panorera och zooma
-let drag = null;
-svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, v: { ...view }, moved: false }; svg.setPointerCapture(e.pointerId); });
+// panorera och zooma (dra med musen/fingret, mushjul, eller nyp med två fingrar)
+let drag = null, pinch = null;
+const touches = new Map();
+const mid = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
+svg.addEventListener('pointerdown', e => {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { svg.setPointerCapture(e.pointerId); } catch {}
+  if (touches.size === 2) {
+    const m = mid(); pinch = { ...m, v: { ...view }, p: svgPoint({ clientX: m.x, clientY: m.y }) }; drag = null;
+  } else if (touches.size === 1) drag = { x: e.clientX, y: e.clientY, v: { ...view }, moved: false };
+});
 svg.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && touches.size >= 2) {
+    const m = mid(); view = { ...pinch.v };
+    zoomAt(pinch.d / m.d, pinch.p.x, pinch.p.y, true);
+    const { s } = screenOf(); view.x -= (m.x - pinch.x) / s; view.y -= (m.y - pinch.y) / s; applyView();
+    return;
+  }
   showTooltip(e);
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -168,22 +299,27 @@ svg.addEventListener('pointermove', e => {
   view.x = drag.v.x - dx * k; view.y = drag.v.y - dy * k; applyView();
 });
 svg.addEventListener('pointerleave', () => $('#tooltip').classList.add('hidden'));
-svg.addEventListener('pointerup', e => {
+function endPointer(e) {
+  touches.delete(e.pointerId);
   svg.classList.remove('dragging');
-  const wasDrag = drag?.moved; drag = null;
-  if (wasDrag) return;
+  if (pinch) { if (touches.size === 0) pinch = null; drag = null; return; }
+  const wasDrag = drag?.moved; const had = !!drag; drag = null;
+  if (wasDrag || !had || e.type === 'pointercancel') return;
   const target = document.elementFromPoint(e.clientX, e.clientY);
   const id = target?.closest?.('[data-id]')?.dataset.id;
   if (id) clickTerritory(id);
-});
-function zoomAt(f, cx, cy) {
-  const nw = Math.min(full.w * 1.2, Math.max(120, view.w * f)); const r = nw / view.w;
-  view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.w = nw; view.h = view.h * r; applyView();
+}
+svg.addEventListener('pointerup', endPointer);
+svg.addEventListener('pointercancel', endPointer);
+function zoomAt(f, cx, cy, noApply) {
+  const nw = Math.min(full.w * 1.2, Math.max(MIN_W, view.w * f)); const r = nw / view.w;
+  view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.w = nw; view.h = view.h * r;
+  if (!noApply) applyView();
 }
 function svgPoint(e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 svg.addEventListener('wheel', e => { e.preventDefault(); const p = svgPoint(e); zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.x, p.y); }, { passive: false });
-$('#z-in').onclick = () => zoomAt(1 / 1.4, view.x + view.w / 2, view.y + view.h / 2);
-$('#z-out').onclick = () => zoomAt(1.4, view.x + view.w / 2, view.y + view.h / 2);
+$('#z-in').onclick = () => zoomAt(1 / 1.5, view.x + view.w / 2, view.y + view.h / 2);
+$('#z-out').onclick = () => zoomAt(1.5, view.x + view.w / 2, view.y + view.h / 2);
 $('#z-reset').onclick = () => { view = { ...full }; applyView(); };
 
 function showTooltip(e) {
@@ -238,7 +374,9 @@ function render() {
   if (!state) return;
   const { lobby, game: g, you } = state;
   if (!g) return renderLobby(lobby, you);
+  const wasHidden = $('#screen-game').classList.contains('hidden');
   show('screen-game');
+  if (wasHidden) applyView(); // kartan måste mätas om när spelvyn blir synlig
   $('#tooltip').classList.add('hidden');
   const cur = g.players[g.turn];
   // kartan
@@ -250,7 +388,7 @@ function render() {
   const targets = targetsFor(shown.from);
   for (const t of MAP.territories) {
     const p = g.players[g.owner[t.id]];
-    t.el.setAttribute('fill', mix(p.color, .45));
+    t.el.setAttribute('fill', p.color);
     t.el.classList.toggle('src', t.id === shown.from);
     t.el.classList.toggle('target', targets.has(t.id) && !shown.to);
     t.el.classList.toggle('chosen', t.id === shown.to);
@@ -489,29 +627,32 @@ function shareSelection(g) {
 
 // pil från valt område till målet (och en kort stund efter ett anfall)
 let flashArrow = null; // {from,to,color,until}
+let lastShown = { from: null, to: null };
 function drawArrow(g, shown) {
+  lastShown = shown;
   layers.arrow.replaceChildren();
   let a = null;
   if (shown.from && shown.to) a = { from: shown.from, to: shown.to, color: g.players[g.owner[shown.from]].color, attack: g.phase === 'attack' };
   else if (flashArrow && Date.now() < flashArrow.until) a = flashArrow;
   if (!a) return;
+  const k = K; // storleken följer zoomen så att pilen inte blir jättestor när man zoomar in
   const A = TERRITORY[a.from], B = TERRITORY[a.to];
   const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
   // ringar runt start och mål syns även när områdena ligger tätt
-  el('circle', { cx: A.x, cy: A.y, r: 16, fill: 'none', stroke: '#1d2a33', 'stroke-width': 6 }, layers.arrow);
-  el('circle', { cx: A.x, cy: A.y, r: 16, fill: 'none', stroke: a.color, 'stroke-width': 3.5 }, layers.arrow);
-  el('circle', { cx: B.x, cy: B.y, r: 17, fill: '#ffffff88', stroke: '#1d2a33', 'stroke-width': 6 }, layers.arrow);
-  el('circle', { cx: B.x, cy: B.y, r: 17, fill: 'none', stroke: a.attack !== false ? '#e0182d' : a.color, 'stroke-width': 3.5, class: 'target-ring' }, layers.arrow);
-  const x1 = A.x, y1 = A.y, x2 = B.x - ux * 19, y2 = B.y - uy * 19;
-  const bend = Math.max(14, Math.min(40, L * .3)), mx = (x1 + x2) / 2 - uy * bend, my = (y1 + y2) / 2 + ux * bend;
+  el('circle', { cx: A.x, cy: A.y, r: 16 * k, fill: 'none', stroke: '#1d2a33', 'stroke-width': 6 * k }, layers.arrow);
+  el('circle', { cx: A.x, cy: A.y, r: 16 * k, fill: 'none', stroke: a.color, 'stroke-width': 3.5 * k }, layers.arrow);
+  el('circle', { cx: B.x, cy: B.y, r: 17 * k, fill: '#ffffff88', stroke: '#1d2a33', 'stroke-width': 6 * k }, layers.arrow);
+  el('circle', { cx: B.x, cy: B.y, r: 17 * k, fill: 'none', stroke: a.attack !== false ? '#e0182d' : a.color, 'stroke-width': 3.5 * k, class: 'target-ring' }, layers.arrow);
+  const x1 = A.x, y1 = A.y, x2 = B.x - ux * 19 * k, y2 = B.y - uy * 19 * k;
+  const bend = Math.max(14 * k, Math.min(40 * k, L * .3)), mx = (x1 + x2) / 2 - uy * bend, my = (y1 + y2) / 2 + ux * bend;
   // spetsens riktning = kurvans riktning i slutet
-  const tx = x2 - mx, ty = y2 - my, tl = Math.hypot(tx, ty) || 1, hx = tx / tl, hy = ty / tl, s = 11;
-  const head = `M${x2 + hx * 4},${y2 + hy * 4} L${x2 - hx * s - hy * s * .6},${y2 - hy * s + hx * s * .6} L${x2 - hx * s + hy * s * .6},${y2 - hy * s - hx * s * .6} Z`;
-  const d = `M${x1},${y1} Q${mx},${my} ${x2 - hx * 6},${y2 - hy * 6}`;
-  el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-width': 9, 'stroke-linecap': 'round' }, layers.arrow);
-  el('path', { d, fill: 'none', stroke: a.color, 'stroke-width': 5.5, 'stroke-linecap': 'round', class: 'arrow-line' }, layers.arrow);
-  el('path', { d: head, fill: a.color, stroke: '#1d2a33', 'stroke-width': 2, 'stroke-linejoin': 'round' }, layers.arrow);
-  if (a.attack !== false) { const t = el('text', { x: (x1 + 2 * mx + x2) / 4, y: (y1 + 2 * my + y2) / 4 + 5, class: 'arrow-icon' }, layers.arrow); t.textContent = '⚔️'; }
+  const tx = x2 - mx, ty = y2 - my, tl = Math.hypot(tx, ty) || 1, hx = tx / tl, hy = ty / tl, s = 11 * k;
+  const head = `M${x2 + hx * 4 * k},${y2 + hy * 4 * k} L${x2 - hx * s - hy * s * .6},${y2 - hy * s + hx * s * .6} L${x2 - hx * s + hy * s * .6},${y2 - hy * s - hx * s * .6} Z`;
+  const d = `M${x1},${y1} Q${mx},${my} ${x2 - hx * 6 * k},${y2 - hy * 6 * k}`;
+  el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-width': 9 * k, 'stroke-linecap': 'round' }, layers.arrow);
+  el('path', { d, fill: 'none', stroke: a.color, 'stroke-width': 5.5 * k, 'stroke-linecap': 'round', class: 'arrow-line' }, layers.arrow);
+  el('path', { d: head, fill: a.color, stroke: '#1d2a33', 'stroke-width': 2 * k, 'stroke-linejoin': 'round' }, layers.arrow);
+  if (a.attack !== false) { const t = el('text', { x: (x1 + 2 * mx + x2) / 4, y: (y1 + 2 * my + y2) / 4 + 5 * k, class: 'arrow-icon', style: `font-size:${14 * k}px` }, layers.arrow); t.textContent = '⚔️'; }
 }
 
 // när ett område byter ägare: ljud för alla, blink på området och en pil en kort stund

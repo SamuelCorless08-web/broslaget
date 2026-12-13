@@ -15,12 +15,8 @@ label { display: flex; flex-direction: column; gap: .3em; margin: .6em 0; font-w
 .muted { color: #6b7a85; }
 
 .screen { min-height: 100%; }
-#screen-start, #screen-lobby { display: grid; place-items: center; padding: 1em;
-  background: radial-gradient(circle at 30% 20%, #2a5b7c, #12293a); }
+#screen-lobby { display: grid; place-items: center; padding: 1em; }
 .card { background: #fff; border-radius: 14px; padding: 1.5em; box-shadow: 0 10px 40px #0005; width: min(460px, 100%); }
-.start h1 { margin: 0; font-size: 2.4em; }
-.tag { margin-top: .2em; color: #4d6070; }
-.start > button { width: 100%; margin: .4em 0; }
 details { margin: .8em 0; }
 summary { cursor: pointer; font-weight: 600; }
 .rules ol { padding-left: 1.2em; line-height: 1.45; font-size: .93em; }
@@ -36,9 +32,18 @@ summary { cursor: pointer; font-weight: 600; }
 /* Spelvy */
 #screen-game { display: flex; height: 100vh; }
 #map-wrap { flex: 1; position: relative; background: #a9cfe4; overflow: hidden; touch-action: none; }
+#map-wrap.has-tiles { background: #e6e2da; }
+#tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+#tiles img.tile { position: absolute; max-width: none; user-select: none; opacity: 0; transition: opacity .25s; }
+#tiles img.tile.ok { opacity: 1; }
+#map { position: relative; z-index: 1; }
+.menu-panel input::placeholder { font-family: system-ui, sans-serif; font-weight: 500; }
+#map-wrap.has-tiles .fallback { display: none; }
+#attrib { position: absolute; right: 0; bottom: 0; font-size: 10px; background: #ffffffcc; color: #333; padding: 1px 5px; border-top-left-radius: 4px; z-index: 2; }
+#attrib a { color: #1b6fd8; text-decoration: none; }
 #map { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
 #map.dragging { cursor: grabbing; }
-.terr { stroke: #fff; stroke-width: 1.3; stroke-linejoin: round; cursor: pointer; transition: fill .3s; }
+.terr { stroke: #fff; stroke-width: 1.3; vector-effect: non-scaling-stroke; stroke-linejoin: round; cursor: pointer; transition: fill .3s; }
 .terr:hover { filter: brightness(1.08); }
 .terr.src { stroke: #ffd400; stroke-width: 3.5; }
 .terr.target { stroke: #ffd400; stroke-width: 2.4; stroke-dasharray: 5 3; animation: march 1s linear infinite; }
@@ -60,9 +65,9 @@ summary { cursor: pointer; font-weight: 600; }
 .badge.flash circle { animation: flash .8s ease-out; }
 @keyframes flash { 0% { stroke: #ffd400; stroke-width: 6; } 100% { stroke: #fff; stroke-width: 2; } }
 .tname { font-size: 8.5px; font-weight: 600; fill: #1d2a33; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 2.4px; stroke-linejoin: round; pointer-events: none; }
-.zoom { position: absolute; left: 10px; bottom: 44px; display: flex; flex-direction: column; gap: 4px; }
+.zoom { position: absolute; z-index: 3; left: 10px; bottom: 44px; display: flex; flex-direction: column; gap: 4px; }
 .zoom button { width: 38px; height: 38px; padding: 0; font-size: 1.2em; box-shadow: 0 2px 6px #0003; }
-#tooltip { position: absolute; pointer-events: none; background: #1d2a33ee; color: #fff; padding: .35em .6em; border-radius: 6px; font-size: .85em; white-space: nowrap; }
+#tooltip { position: absolute; z-index: 4; pointer-events: none; background: #1d2a33ee; color: #fff; padding: .35em .6em; border-radius: 6px; font-size: .85em; white-space: nowrap; }
 
 #side { width: 360px; background: #f6f4ef; overflow-y: auto; padding: .8em; border-left: 1px solid #d8d2c4; }
 #side h4 { margin: 1em 0 .3em; color: #4d6070; text-transform: uppercase; font-size: .75em; letter-spacing: .06em; }
@@ -140,3 +145,63 @@ button.leave { margin-top: 1em; width: 100%; background: transparent; color: #6b
 
 #credit { position: fixed; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); font-size: 14px; color: #fff; background: #1d2a33e6; padding: 3px 10px; border-radius: 8px; z-index: 1000; pointer-events: none; font-weight: 700; letter-spacing: .02em; box-shadow: 0 2px 6px #0005; }
 #gameover .card button { display: block; width: 100%; margin-top: .5em; }
+
+/* ---------- Startskärm och huvudmeny (TV-spelskänsla) ---------- */
+@font-face { font-family: 'Luckiest Guy'; src: url('fonts/luckiest-guy-latin.woff2') format('woff2'); font-display: swap; }
+.menu-bg, #splash { position: relative; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 115%, #ffb347 0%, #ff5e62 22%, #7b2ff7 52%, #1a0b4a 82%, #0c0626 100%); }
+.rays { position: absolute; left: 50%; top: 62%; width: 260vmax; height: 260vmax; margin: -130vmax 0 0 -130vmax; pointer-events: none; opacity: .18;
+  background: repeating-conic-gradient(from 0deg, #fff 0 6deg, transparent 6deg 18deg); animation: spin 60s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.skyline { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 30vh; fill: #12082e; pointer-events: none; }
+.t1, .t2 { display: block; font-family: 'Luckiest Guy', Impact, 'Arial Black', sans-serif; text-transform: uppercase; line-height: .9; letter-spacing: .02em;
+  color: #fff; -webkit-text-stroke: .06em #1a0b4a; paint-order: stroke fill;
+  text-shadow: 0 .07em 0 #1a0b4a, 0 .12em 0 #1a0b4a, 0 .2em .25em #0008; }
+.t2 { color: #ffd23f; font-size: 1.35em; }
+
+#splash { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; cursor: pointer; transition: opacity .45s, transform .45s; user-select: none; -webkit-user-select: none; }
+#splash.gone { opacity: 0; transform: scale(1.08); pointer-events: none; }
+.splash-inner { position: relative; text-align: center; padding: 0 4vw 12vh; }
+#splash .title { font-size: clamp(42px, 11vw, 150px); transform: rotate(-4deg) skewX(-6deg); animation: drop .9s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes drop { from { transform: rotate(-4deg) skewX(-6deg) translateY(-60vh) scale(.6); } }
+.press { margin-top: 1.4em; font-family: 'Luckiest Guy', Impact, sans-serif; font-size: clamp(20px, 3.6vw, 40px); color: #fff; letter-spacing: .06em; text-transform: uppercase;
+  text-shadow: 0 3px 0 #1a0b4a, 0 0 18px #ffd23f; animation: blink 1.3s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .35; transform: scale(.96); } }
+
+#screen-start { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 1.2em; min-height: 100vh; }
+.menu { position: relative; z-index: 1; width: min(520px, 100%); display: flex; flex-direction: column; align-items: center; gap: 1.2em; padding-bottom: 8vh; }
+.menu-logo { font-size: clamp(34px, 8vw, 64px); text-align: center; transform: rotate(-3deg) skewX(-6deg); }
+.menu-panel { width: 100%; display: flex; flex-direction: column; gap: .7em; background: #12082ecc; border: 3px solid #ffffff30; border-radius: 18px; padding: 1.2em;
+  box-shadow: 0 12px 40px #0008, inset 0 1px 0 #fff3; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.plate { margin: 0; color: #ffd23f; font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: .05em; }
+.menu-panel input { min-width: 0; width: 100%; font-size: 1.15em; padding: .65em .8em; border-radius: 10px; border: 3px solid #1a0b4a; background: #fff; color: #1a0b4a; font-weight: 700; }
+.menu-panel input:focus { outline: 3px solid #ffd23f; }
+.invite { margin: 0 0 .4em; color: #fff; text-align: center; }
+.invite b { color: #ffd23f; letter-spacing: .1em; }
+.code-row { display: flex; gap: .5em; }
+.code-row input { flex: 1; width: auto; min-width: 0; text-transform: uppercase; letter-spacing: .2em; text-align: center; }
+.menu-panel .error { color: #ff8a8a; margin: 0; text-align: center; min-height: 1em; }
+#join-box .game-btn { width: 100%; }
+
+button.game-btn { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: .05em; font-size: 1.3em; line-height: 1.1;
+  padding: .7em 1em .55em; border-radius: 12px; border: 3px solid #1a0b4a; color: #fff; background: linear-gradient(#4aa8ff, #1b6fd8);
+  box-shadow: 0 6px 0 #1a0b4a, 0 10px 18px #0007; transform: skewX(-6deg); transition: transform .1s, box-shadow .1s, filter .1s; text-shadow: 0 2px 0 #0006; }
+button.game-btn:hover:not(:disabled) { background: linear-gradient(#5db3ff, #2a7ee6); transform: skewX(-6deg) translateY(-2px) scale(1.02); filter: brightness(1.05); }
+button.game-btn:active:not(:disabled) { transform: skewX(-6deg) translateY(4px); box-shadow: 0 2px 0 #1a0b4a, 0 4px 8px #0007; }
+button.game-btn.primary { background: linear-gradient(#ffe066, #ffb800); color: #1a0b4a; text-shadow: 0 1px 0 #fff8; }
+button.game-btn.primary:hover:not(:disabled) { background: linear-gradient(#fff08a, #ffc61a); }
+button.game-btn.play { font-size: 1.6em; }
+button.game-btn.small { font-size: 1.05em; padding: .5em .9em .4em; }
+button.game-btn.ghost { background: linear-gradient(#8a5cff, #5a2fd1); }
+button.game-btn.ghost:hover:not(:disabled) { background: linear-gradient(#9b72ff, #6a3fe0); }
+.rules-card h2 { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; color: #5a2fd1; margin: 0 0 .3em; }
+.rules-card ol { padding-left: 1.2em; line-height: 1.45; font-size: .95em; text-align: left; }
+.rules-card .game-btn { width: 100%; }
+#rules { z-index: 600; }
+
+/* lobbyn i samma stil */
+#screen-lobby > .rays, #screen-lobby > .skyline { display: none; }
+.game-card { position: relative; z-index: 1; border: 4px solid #1a0b4a; box-shadow: 0 8px 0 #1a0b4a, 0 16px 40px #0008; }
+.game-card h2, .game-card h3 { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; color: #1a0b4a; letter-spacing: .03em; }
+.game-card #btn-start { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; letter-spacing: .05em; font-size: 1.2em; background: linear-gradient(#ffe066, #ffb800); color: #1a0b4a; border: 3px solid #1a0b4a; }
+#gameover h2 { font-family: 'Luckiest Guy', Impact, sans-serif; font-weight: 400; color: #1a0b4a; }
