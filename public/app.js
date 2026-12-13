@@ -144,8 +144,8 @@ const GEO = (() => { const lon0 = 17.972, lat0 = 59.364, lon1 = 18.168, cs = Mat
 const tilesEl = $('#tiles');
 const tileCache = new Map();
 let tileZ = null;
-const retina = (window.devicePixelRatio || 1) > 1.2;
-const tileUrl = (z, x, y) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${retina ? '@2x' : ''}.png`;
+// OpenStreetMaps egna kartrutor: gratis utan nyckel, kräver att man skriver ut källan (se #attrib)
+const tileUrl = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 function screenOf() {
   const cw = svg.clientWidth, ch = svg.clientHeight, s = Math.min(cw / view.w, ch / view.h);
   return { cw, ch, s, ox: cw / 2 - (view.x + view.w / 2) * s, oy: ch / 2 - (view.y + view.h / 2) * s };

@@ -33,7 +33,7 @@ summary { cursor: pointer; font-weight: 600; }
 #screen-game { display: flex; height: 100vh; }
 #map-wrap { flex: 1; position: relative; background: #a9cfe4; overflow: hidden; touch-action: none; }
 #map-wrap.has-tiles { background: #e6e2da; }
-#tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+#tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; filter: saturate(.6) brightness(1.04); }
 #tiles img.tile { position: absolute; max-width: none; user-select: none; opacity: 0; transition: opacity .25s; }
 #tiles img.tile.ok { opacity: 1; }
 #map { position: relative; z-index: 1; }
