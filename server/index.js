@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { createGame, act, autoFinishTurn, botTurn, viewFor, PLAYER_COLORS } from './game.js';
+import { createGame, act, autoFinishTurn, botTurn, viewFor, setFocus, PLAYER_COLORS } from './game.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
@@ -155,6 +155,14 @@ io.on('connection', socket => {
     const res = act(g, pi, a);
     cb(res);
     if (res.ok) afterAction(room, before !== `${g.turn}:${g.round}` || g.phase === 'over');
+  });
+
+  // den som har turen visar vad den har markerat på kartan
+  socket.on('select', ({ from, to } = {}) => {
+    if (!room?.game || !member) return;
+    const g = room.game;
+    const pi = g.players.findIndex(p => p.id === member.id);
+    if (setFocus(g, pi, typeof from === 'string' ? from : null, typeof to === 'string' ? to : null)) broadcast(room);
   });
 
   socket.on('chat', ({ text } = {}) => {

@@ -79,6 +79,7 @@ function beginTurn(s) {
   s.occupy = null;
   s.returnToAttack = false;
   s.lastBattle = null;
+  s.focus = null;
   s.turnStartedAt = Date.now();
   const extra = r.continents.length ? ` (varav kontinentbonus: ${r.continents.map(c => `${c.name} +${c.bonus}`).join(', ')})` : '';
   addLog(s, `${s.players[p].name} tur – får ${r.total} trupper${extra}.`);
@@ -160,7 +161,8 @@ export function act(s, pi, a, rng = Math.random) {
       if (!NEIGHBORS[from]?.includes(to)) return err('Områdena gränsar inte till varandra.');
       if (s.owner[to] === pi) return err('Du kan inte anfalla dig själv.');
       if (s.armies[from] < 2) return err('Du behöver minst 2 trupper för att anfalla.');
-      const result = { from, to, rounds: 0, attackerLost: 0, defenderLost: 0, dice: null, conquered: false, blitz: !!a.blitz };
+      s.focus = { from, to, phase: 'attack' };
+      const result = { id: ++s.seq, from, to, rounds: 0, attackerLost: 0, defenderLost: 0, dice: null, conquered: false, blitz: !!a.blitz };
       const defender = s.owner[to];
       do {
         const ad = Math.min(3, s.armies[from] - 1, a.blitz ? 3 : Math.max(1, a.dice | 0 || 3));
@@ -174,6 +176,7 @@ export function act(s, pi, a, rng = Math.random) {
       const dName = s.players[defender].name;
       if (s.armies[to] === 0) {
         result.conquered = true;
+        s.focus = null;
         s.owner[to] = pi; s.conquered = true;
         const min = Math.min(result.lastAttackDice, s.armies[from] - 1), max = s.armies[from] - 1;
         s.armies[to] = 0;
@@ -213,6 +216,7 @@ export function act(s, pi, a, rng = Math.random) {
       if (s.phase !== 'attack') return err('Du är inte i anfallsfasen.');
       if (me.cards.length >= 6) return err('Du har för många kort – byt in först.');
       s.phase = 'fortify';
+      s.focus = null;
       return { ok: true };
     }
     case 'fortify': {
@@ -248,6 +252,23 @@ function endTurn(s) {
   if (next <= s.turn) s.round++;
   s.turn = next;
   beginTurn(s);
+}
+
+// Den som har turen visar för alla vilket område den valt (och vilket mål), så att de andra hänger med.
+// Returnerar true om något ändrades.
+export function setFocus(s, pi, from, to) {
+  if (s.phase === 'over' || pi !== s.turn || !['attack', 'fortify'].includes(s.phase)) return false;
+  let f = null;
+  if (from && s.owner[from] === pi) {
+    f = { from, to: null, phase: s.phase };
+    const ok = s.phase === 'attack'
+      ? NEIGHBORS[from].includes(to) && s.owner[to] !== pi
+      : to !== from && s.owner[to] === pi && reachableOwn(s, from).has(to);
+    if (to && ok) f.to = to;
+  }
+  if (JSON.stringify(f) === JSON.stringify(s.focus ?? null)) return false;
+  s.focus = f;
+  return true;
 }
 
 // Används när turtimern går ut eller av datorspelare: gör färdigt turen automatiskt.
@@ -323,7 +344,7 @@ export function viewFor(s, pi) {
       income: p.alive ? reinforcementBreakdown(s, i).total : 0,
     })),
     owner: s.owner, armies: s.armies, turn: s.turn, round: s.round, phase: s.phase,
-    reinforcements: s.reinforcements, occupy: s.occupy, lastBattle: s.lastBattle,
+    reinforcements: s.reinforcements, occupy: s.occupy, lastBattle: s.lastBattle, focus: s.focus ?? null,
     winner: s.winner, log: s.log, nextTrade: nextTradeValue(s),
     myIndex: pi, myCards: pi >= 0 ? s.players[pi].cards : [],
     turnDeadline: s.turnDeadline ?? null,

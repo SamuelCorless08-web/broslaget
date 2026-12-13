@@ -117,6 +117,7 @@ function buildMap() {
   layers.terr = el('g', {}, svg);
   layers.cont = el('g', { 'pointer-events': 'none' }, svg);
   layers.links = el('g', { 'pointer-events': 'none' }, svg);
+  layers.arrow = el('g', { 'pointer-events': 'none' }, svg);
   layers.badges = el('g', {}, svg);
   for (const t of MAP.territories) {
     const p = el('path', { d: t.d, class: 'terr', 'fill-rule': 'evenodd', 'data-id': t.id }, layers.terr);
@@ -206,7 +207,7 @@ function reachable(from) {
 function targetsFor(from) {
   const g = state.game;
   if (!from) return new Set();
-  if (g.phase === 'attack') return new Set(NEIGHBORS[from].filter(n => g.owner[n] !== g.myIndex));
+  if (g.phase === 'attack') return new Set(NEIGHBORS[from].filter(n => g.owner[n] !== g.owner[from]));
   if (g.phase === 'fortify') return reachable(from);
   return new Set();
 }
@@ -242,18 +243,23 @@ function render() {
   const cur = g.players[g.turn];
   // kartan
   if (!(sel.from && g.owner[sel.from] === g.myIndex) || !myTurn() || !['attack', 'fortify'].includes(g.phase)) sel = { from: null, to: null };
-  const targets = targetsFor(sel.from);
+  shareSelection(g);
+  // det som visas: mitt eget val när det är min tur, annars det motståndaren har valt (skickas live från servern)
+  const f = g.focus && g.focus.phase === g.phase && g.owner[g.focus.from] === g.turn ? g.focus : null;
+  const shown = myTurn() ? sel : { from: f?.from ?? null, to: f?.to ?? null };
+  const targets = targetsFor(shown.from);
   for (const t of MAP.territories) {
     const p = g.players[g.owner[t.id]];
     t.el.setAttribute('fill', mix(p.color, .45));
-    t.el.classList.toggle('src', t.id === sel.from);
-    t.el.classList.toggle('target', targets.has(t.id) && t.id !== sel.to);
-    t.el.classList.toggle('dim', !!sel.from && t.id !== sel.from && !targets.has(t.id));
-    if (t.id === sel.to) t.el.classList.add('src');
+    t.el.classList.toggle('src', t.id === shown.from);
+    t.el.classList.toggle('target', targets.has(t.id) && !shown.to);
+    t.el.classList.toggle('chosen', t.id === shown.to);
+    t.el.classList.toggle('dim', !!shown.from && t.id !== shown.from && (shown.to ? t.id !== shown.to : !targets.has(t.id)));
     t.circle.setAttribute('fill', p.color);
     const old = t.num.textContent; t.num.textContent = g.armies[t.id];
     if (old && old !== String(g.armies[t.id])) { t.badge.classList.remove('flash'); void t.badge.getBBox(); t.badge.classList.add('flash'); }
   }
+  drawArrow(g, shown);
   // turrad
   const tb = $('#turn-bar'); tb.style.background = cur.color;
   $('#turn-text').textContent = g.phase === 'over' ? 'Spelet är slut' : (myTurn() ? '🔔 Din tur!' : `${cur.name}s tur`) + ` · runda ${g.round}`;
@@ -282,7 +288,12 @@ function renderPanel(g) {
   if (g.phase === 'over') { P.innerHTML = '<p class="big">Spelet är slut.</p>'; return; }
   if (!myTurn()) {
     const what = { reinforce: 'placerar trupper', attack: 'anfaller', occupy: 'flyttar in trupper', fortify: 'förflyttar' }[g.phase];
-    P.innerHTML = `<p class="big">Väntar på ${esc(cur.name)}…</p><p class="muted">${esc(cur.name)} ${what}.</p>`;
+    const f = g.focus && g.focus.phase === g.phase ? g.focus : null;
+    const dot = `<span class="dot" style="background:${cur.color}"></span>`;
+    let live = '';
+    if (f && f.to) live = `<div class="live">${dot} <b>${esc(cur.name)}</b> ${g.phase === 'attack' ? 'anfaller' : 'flyttar trupper'}:<div class="live-big">${esc(TERRITORY[f.from].name)} <span class="arr">➜</span> ${esc(TERRITORY[f.to].name)}</div>${g.phase === 'attack' ? `<span class="muted">${g.armies[f.from]} trupper mot ${g.armies[f.to]}</span>` : ''}</div>`;
+    else if (f) live = `<div class="live">${dot} <b>${esc(cur.name)}</b> har valt <b>${esc(TERRITORY[f.from].name)}</b> (${g.armies[f.from]} trupper)<br><span class="muted">${g.phase === 'attack' ? 'och väljer vad som ska anfallas (streckade områden)…' : 'och väljer vart trupperna ska…'}</span></div>`;
+    P.innerHTML = `<p class="big">Väntar på ${esc(cur.name)}…</p><p class="muted">${esc(cur.name)} ${what}.</p>${live}`;
     return;
   }
   const meCards = g.myCards.length;
@@ -424,7 +435,9 @@ socket.on('chat', m => {
 let lastTurnKey = null;
 socket.on('state', s => {
   const wasTurn = myTurn();
+  const prev = state?.game;
   state = s;
+  if (prev && s.game) detectConquests(prev, s.game);
   if (myTurn() && !wasTurn) placeAmount = 1;
   render();
   const g = s.game;
@@ -455,11 +468,85 @@ function announceTurn(g) {
 }
 function beep() {
   try {
-    const ac = beep.ac ||= new (window.AudioContext || window.webkitAudioContext)();
+    const ac = audio(); if (!ac) return;
     for (const [f, t0] of [[660, 0], [880, .18]]) {
       const o = ac.createOscillator(), v = ac.createGain();
       o.frequency.value = f; v.gain.setValueAtTime(.15, ac.currentTime + t0); v.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t0 + .3);
       o.connect(v).connect(ac.destination); o.start(ac.currentTime + t0); o.stop(ac.currentTime + t0 + .3);
+    }
+  } catch {}
+}
+
+// ---------- visa live vad den som har turen gör ----------
+let lastShared = '';
+function shareSelection(g) {
+  if (!myTurn() || !['attack', 'fortify'].includes(g.phase)) { lastShared = ''; return; }
+  const key = `${g.phase}:${sel.from}:${sel.to}`;
+  if (key === lastShared) return;
+  lastShared = key;
+  socket.emit('select', { from: sel.from, to: sel.to });
+}
+
+// pil från valt område till målet (och en kort stund efter ett anfall)
+let flashArrow = null; // {from,to,color,until}
+function drawArrow(g, shown) {
+  layers.arrow.replaceChildren();
+  let a = null;
+  if (shown.from && shown.to) a = { from: shown.from, to: shown.to, color: g.players[g.owner[shown.from]].color, attack: g.phase === 'attack' };
+  else if (flashArrow && Date.now() < flashArrow.until) a = flashArrow;
+  if (!a) return;
+  const A = TERRITORY[a.from], B = TERRITORY[a.to];
+  const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+  // ringar runt start och mål syns även när områdena ligger tätt
+  el('circle', { cx: A.x, cy: A.y, r: 16, fill: 'none', stroke: '#1d2a33', 'stroke-width': 6 }, layers.arrow);
+  el('circle', { cx: A.x, cy: A.y, r: 16, fill: 'none', stroke: a.color, 'stroke-width': 3.5 }, layers.arrow);
+  el('circle', { cx: B.x, cy: B.y, r: 17, fill: '#ffffff88', stroke: '#1d2a33', 'stroke-width': 6 }, layers.arrow);
+  el('circle', { cx: B.x, cy: B.y, r: 17, fill: 'none', stroke: a.attack !== false ? '#e0182d' : a.color, 'stroke-width': 3.5, class: 'target-ring' }, layers.arrow);
+  const x1 = A.x, y1 = A.y, x2 = B.x - ux * 19, y2 = B.y - uy * 19;
+  const bend = Math.max(14, Math.min(40, L * .3)), mx = (x1 + x2) / 2 - uy * bend, my = (y1 + y2) / 2 + ux * bend;
+  // spetsens riktning = kurvans riktning i slutet
+  const tx = x2 - mx, ty = y2 - my, tl = Math.hypot(tx, ty) || 1, hx = tx / tl, hy = ty / tl, s = 11;
+  const head = `M${x2 + hx * 4},${y2 + hy * 4} L${x2 - hx * s - hy * s * .6},${y2 - hy * s + hx * s * .6} L${x2 - hx * s + hy * s * .6},${y2 - hy * s - hx * s * .6} Z`;
+  const d = `M${x1},${y1} Q${mx},${my} ${x2 - hx * 6},${y2 - hy * 6}`;
+  el('path', { d, fill: 'none', stroke: '#1d2a33', 'stroke-width': 9, 'stroke-linecap': 'round' }, layers.arrow);
+  el('path', { d, fill: 'none', stroke: a.color, 'stroke-width': 5.5, 'stroke-linecap': 'round', class: 'arrow-line' }, layers.arrow);
+  el('path', { d: head, fill: a.color, stroke: '#1d2a33', 'stroke-width': 2, 'stroke-linejoin': 'round' }, layers.arrow);
+  if (a.attack !== false) { const t = el('text', { x: (x1 + 2 * mx + x2) / 4, y: (y1 + 2 * my + y2) / 4 + 5, class: 'arrow-icon' }, layers.arrow); t.textContent = '⚔️'; }
+}
+
+// när ett område byter ägare: ljud för alla, blink på området och en pil en kort stund
+function detectConquests(prev, g) {
+  if (prev.players.length !== g.players.length || prev.phase === 'over') return;
+  const taken = MAP.territories.filter(t => prev.owner[t.id] !== g.owner[t.id]);
+  if (!taken.length || taken.length > 10) return;
+  conquerSound();
+  for (const t of taken) { t.el.classList.remove('conquered'); void t.el.getBBox(); t.el.classList.add('conquered'); }
+  const b = g.lastBattle;
+  if (b && b.conquered && g.owner[b.to] === g.owner[b.from]) {
+    flashArrow = { from: b.from, to: b.to, color: g.players[g.owner[b.from]].color, until: Date.now() + 1800 };
+    clearTimeout(detectConquests.t); detectConquests.t = setTimeout(render, 1850);
+  }
+}
+
+// ljud – webbläsare (särskilt iPhone) släpper bara fram ljud efter att man har tryckt någonstans en gång
+function audio() {
+  try { return (audio.ac ||= new (window.AudioContext || window.webkitAudioContext)()); } catch { return null; }
+}
+for (const ev of ['pointerdown', 'touchend', 'keydown']) document.addEventListener(ev, () => { const ac = audio(); if (ac?.state === 'suspended') ac.resume(); }, { passive: true });
+function conquerSound() {
+  const ac = audio(); if (!ac) return;
+  try {
+    const now = ac.currentTime;
+    // kort "trumslag" (brus) + två snabba toner uppåt
+    const len = Math.floor(ac.sampleRate * .12), buf = ac.createBuffer(1, len, ac.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const noise = ac.createBufferSource(), ng = ac.createGain(); noise.buffer = buf; ng.gain.value = .25;
+    noise.connect(ng).connect(ac.destination); noise.start(now);
+    for (const [f, t0, dur] of [[523, .05, .12], [784, .15, .28]]) {
+      const o = ac.createOscillator(), v = ac.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      v.gain.setValueAtTime(.0001, now + t0); v.gain.exponentialRampToValueAtTime(.2, now + t0 + .02); v.gain.exponentialRampToValueAtTime(.001, now + t0 + dur);
+      o.connect(v).connect(ac.destination); o.start(now + t0); o.stop(now + t0 + dur + .02);
     }
   } catch {}
 }
